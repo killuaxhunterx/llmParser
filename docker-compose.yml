@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: llmparser
+      POSTGRES_PASSWORD: llmparser
+      POSTGRES_DB: llmparser
+    ports:
+      - '5433:5432'
+    volumes:
+      - llmparser_postgres_data:/var/lib/postgresql/data
+
+volumes:
+  llmparser_postgres_data:
