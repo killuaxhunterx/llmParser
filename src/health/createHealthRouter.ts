@@ -8,7 +8,8 @@ export function createHealthRouter(db: Queryable): Router {
     try {
       await db.query('SELECT 1');
       res.status(200).json({ status: 'ok' });
-    } catch {
+    } catch (error) {
+      console.error('Health check failed: database is unreachable', error);
       res.status(503).json({ status: 'error' });
     }
   });

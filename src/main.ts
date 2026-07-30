@@ -9,13 +9,11 @@ async function main(): Promise<void> {
 
   const app = createApp(dataSource);
   app.listen(PORT, () => {
-    // eslint-disable-next-line no-console
     console.log(`llmParser listening on port ${PORT}`);
   });
 }
 
 main().catch((error: unknown) => {
-  // eslint-disable-next-line no-console
   console.error('Failed to start llmParser', error);
   process.exit(1);
 });
