@@ -41,6 +41,7 @@ function fakeStore(found: Pesquisa | null): PesquisasStore & { markedExtracted: 
     markExtracted: jest.fn(async (protocolo) => {
       markedExtracted.push(protocolo);
     }),
+    findMany: jest.fn(),
   };
 }
 

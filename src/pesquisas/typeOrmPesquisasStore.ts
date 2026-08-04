@@ -1,7 +1,8 @@
 import type { DataSource } from 'typeorm';
 import type { TseCatalogEntry } from '../tse/tseCatalogEntry';
 import { Pesquisa, type FonteResultado } from './pesquisa.entity';
-import type { PendingPesquisa, PesquisasStore } from './pesquisasStore';
+import { Quesito } from './quesito.entity';
+import type { PendingPesquisa, PesquisaFilters, PesquisasStore } from './pesquisasStore';
 
 export class TypeOrmPesquisasStore implements PesquisasStore {
   constructor(private readonly dataSource: DataSource) {}
@@ -45,5 +46,32 @@ export class TypeOrmPesquisasStore implements PesquisasStore {
 
   async markExtracted(protocolo: string): Promise<void> {
     await this.repo.update({ protocolo }, { status: 'extracted' });
+  }
+
+  async findMany(filters: PesquisaFilters): Promise<Pesquisa[]> {
+    const qb = this.repo.createQueryBuilder('pesquisa');
+
+    if (filters.candidatoId !== undefined) {
+      qb.innerJoin(
+        Quesito,
+        'quesito',
+        'quesito.pesquisaId = pesquisa.id AND quesito.candidatoId = :candidatoId',
+        { candidatoId: filters.candidatoId },
+      );
+    }
+    if (filters.cargo !== undefined) {
+      qb.andWhere('pesquisa.cargo = :cargo', { cargo: filters.cargo });
+    }
+    if (filters.uf !== undefined) {
+      qb.andWhere('pesquisa.uf = :uf', { uf: filters.uf });
+    }
+    if (filters.from !== undefined) {
+      qb.andWhere('pesquisa.dataInicioCampo >= :from', { from: filters.from });
+    }
+    if (filters.to !== undefined) {
+      qb.andWhere('pesquisa.dataInicioCampo <= :to', { to: filters.to });
+    }
+
+    return qb.distinct(true).getMany();
   }
 }

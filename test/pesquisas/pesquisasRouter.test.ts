@@ -1,7 +1,8 @@
 import request from 'supertest';
 import { createApp } from '../../src/app';
-import { fakeDb, fakePesquisasStore, fakeQuesitosStore } from '../support/fakeStores';
+import { fakeDb, fakePesquisasStore, fakeQuesitosStore, TEST_API_KEY } from '../support/fakeStores';
 import type { Pesquisa } from '../../src/pesquisas/pesquisa.entity';
+import type { PesquisasStore } from '../../src/pesquisas/pesquisasStore';
 import type { Quesito } from '../../src/pesquisas/quesito.entity';
 
 function pesquisa(overrides: Partial<Pesquisa> = {}): Pesquisa {
@@ -42,13 +43,23 @@ function quesito(overrides: Partial<Quesito> = {}): Quesito {
   };
 }
 
+function app(overrides: { pesquisasStore?: PesquisasStore; quesitosStore?: ReturnType<typeof fakeQuesitosStore> } = {}) {
+  return createApp({
+    db: fakeDb(jest.fn()),
+    pesquisasStore: overrides.pesquisasStore ?? fakePesquisasStore(),
+    quesitosStore: overrides.quesitosStore ?? fakeQuesitosStore(),
+    apiKey: TEST_API_KEY,
+  });
+}
+
+const auth = { Authorization: `Bearer ${TEST_API_KEY}` };
+
 describe('GET /pesquisas/:protocolo', () => {
   it('returns the pesquisa and its quesitos when found', async () => {
     const pesquisasStore = fakePesquisasStore({ findByProtocolo: jest.fn().mockResolvedValue(pesquisa()) });
     const quesitosStore = fakeQuesitosStore({ findByPesquisaId: jest.fn().mockResolvedValue([quesito()]) });
-    const app = createApp({ db: fakeDb(jest.fn()), pesquisasStore, quesitosStore });
 
-    const response = await request(app).get('/pesquisas/BR-08602%2F2026');
+    const response = await request(app({ pesquisasStore, quesitosStore })).get('/pesquisas/BR-08602%2F2026').set(auth);
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({
@@ -82,18 +93,16 @@ describe('GET /pesquisas/:protocolo', () => {
 
   it('responds 404 when no pesquisa matches the protocolo', async () => {
     const pesquisasStore = fakePesquisasStore({ findByProtocolo: jest.fn().mockResolvedValue(null) });
-    const app = createApp({ db: fakeDb(jest.fn()), pesquisasStore, quesitosStore: fakeQuesitosStore() });
 
-    const response = await request(app).get('/pesquisas/BR-99999%2F2026');
+    const response = await request(app({ pesquisasStore })).get('/pesquisas/BR-99999%2F2026').set(auth);
 
     expect(response.status).toBe(404);
   });
 
   it('resolves a protocolo passed in its separator-free TSE form too', async () => {
     const pesquisasStore = fakePesquisasStore({ findByProtocolo: jest.fn().mockResolvedValue(pesquisa()) });
-    const app = createApp({ db: fakeDb(jest.fn()), pesquisasStore, quesitosStore: fakeQuesitosStore() });
 
-    const response = await request(app).get('/pesquisas/BR086022026');
+    const response = await request(app({ pesquisasStore })).get('/pesquisas/BR086022026').set(auth);
 
     expect(response.status).toBe(200);
     expect(pesquisasStore.findByProtocolo).toHaveBeenCalledWith('BR086022026');
@@ -120,9 +129,8 @@ describe('GET /pesquisas/:protocolo', () => {
         }),
       ]),
     });
-    const app = createApp({ db: fakeDb(jest.fn()), pesquisasStore, quesitosStore });
 
-    const response = await request(app).get('/pesquisas/BR086022026');
+    const response = await request(app({ pesquisasStore, quesitosStore })).get('/pesquisas/BR086022026').set(auth);
 
     expect(response.body.quesitos).toHaveLength(5);
     expect(response.body.quesitos.map((q: { tipo: string }) => q.tipo)).toEqual([
@@ -142,12 +150,110 @@ describe('GET /pesquisas/:protocolo', () => {
       findByProtocolo: jest.fn().mockResolvedValue(pesquisa({ status: 'pending_result', fonteResultado: null, resultPdfUrl: null })),
     });
     const quesitosStore = fakeQuesitosStore({ findByPesquisaId: jest.fn().mockResolvedValue([]) });
-    const app = createApp({ db: fakeDb(jest.fn()), pesquisasStore, quesitosStore });
 
-    const response = await request(app).get('/pesquisas/BR086022026');
+    const response = await request(app({ pesquisasStore, quesitosStore })).get('/pesquisas/BR086022026').set(auth);
 
     expect(response.status).toBe(200);
     expect(response.body.status).toBe('pending_result');
     expect(response.body.quesitos).toEqual([]);
+  });
+
+  it('responds 401 without an Authorization header', async () => {
+    const response = await request(app()).get('/pesquisas/BR086022026');
+
+    expect(response.status).toBe(401);
+  });
+
+  it('responds 403 with an invalid API key', async () => {
+    const response = await request(app()).get('/pesquisas/BR086022026').set('Authorization', 'Bearer wrong-key');
+
+    expect(response.status).toBe(403);
+  });
+});
+
+describe('GET /pesquisas', () => {
+  it('returns every matching pesquisa with its quesitos, with no filters applied', async () => {
+    const pesquisasStore = fakePesquisasStore({ findMany: jest.fn().mockResolvedValue([pesquisa()]) });
+    const quesitosStore = fakeQuesitosStore({ findByPesquisaId: jest.fn().mockResolvedValue([quesito()]) });
+
+    const response = await request(app({ pesquisasStore, quesitosStore })).get('/pesquisas').set(auth);
+
+    expect(response.status).toBe(200);
+    expect(pesquisasStore.findMany).toHaveBeenCalledWith({});
+    expect(response.body).toHaveLength(1);
+    expect(response.body[0].protocolo).toBe('BR086022026');
+    expect(response.body[0].quesitos).toHaveLength(1);
+  });
+
+  it('filters by cargo alone', async () => {
+    const pesquisasStore = fakePesquisasStore({ findMany: jest.fn().mockResolvedValue([]) });
+
+    const response = await request(app({ pesquisasStore })).get('/pesquisas').query({ cargo: 'Presidente' }).set(auth);
+
+    expect(response.status).toBe(200);
+    expect(pesquisasStore.findMany).toHaveBeenCalledWith({ cargo: 'Presidente' });
+  });
+
+  it('filters by uf alone', async () => {
+    const pesquisasStore = fakePesquisasStore({ findMany: jest.fn().mockResolvedValue([]) });
+
+    const response = await request(app({ pesquisasStore })).get('/pesquisas').query({ uf: 'SP' }).set(auth);
+
+    expect(response.status).toBe(200);
+    expect(pesquisasStore.findMany).toHaveBeenCalledWith({ uf: 'SP' });
+  });
+
+  it('filters by a from/to date range alone', async () => {
+    const pesquisasStore = fakePesquisasStore({ findMany: jest.fn().mockResolvedValue([]) });
+
+    const response = await request(app({ pesquisasStore }))
+      .get('/pesquisas')
+      .query({ from: '2026-01-01', to: '2026-06-30' })
+      .set(auth);
+
+    expect(response.status).toBe(200);
+    expect(pesquisasStore.findMany).toHaveBeenCalledWith({ from: '2026-01-01', to: '2026-06-30' });
+  });
+
+  it('filters by candidato_id alone', async () => {
+    const pesquisasStore = fakePesquisasStore({ findMany: jest.fn().mockResolvedValue([]) });
+
+    const response = await request(app({ pesquisasStore })).get('/pesquisas').query({ candidato_id: '42' }).set(auth);
+
+    expect(response.status).toBe(200);
+    expect(pesquisasStore.findMany).toHaveBeenCalledWith({ candidatoId: 42 });
+  });
+
+  it('combines every filter together', async () => {
+    const pesquisasStore = fakePesquisasStore({ findMany: jest.fn().mockResolvedValue([]) });
+
+    const response = await request(app({ pesquisasStore }))
+      .get('/pesquisas')
+      .query({ cargo: 'Presidente', uf: 'SP', from: '2026-01-01', to: '2026-06-30', candidato_id: '42' })
+      .set(auth);
+
+    expect(response.status).toBe(200);
+    expect(pesquisasStore.findMany).toHaveBeenCalledWith({
+      cargo: 'Presidente',
+      uf: 'SP',
+      from: '2026-01-01',
+      to: '2026-06-30',
+      candidatoId: 42,
+    });
+  });
+
+  it('responds 400 when candidato_id is not an integer', async () => {
+    const pesquisasStore = fakePesquisasStore({ findMany: jest.fn().mockResolvedValue([]) });
+
+    const response = await request(app({ pesquisasStore })).get('/pesquisas').query({ candidato_id: 'nope' }).set(auth);
+
+    expect(response.status).toBe(400);
+    expect(pesquisasStore.findMany).not.toHaveBeenCalled();
+  });
+
+  it('responds 401 without an Authorization header', async () => {
+    const response = await request(app()).get('/pesquisas');
+
+    expect(response.status).toBe(401);
   });
 });

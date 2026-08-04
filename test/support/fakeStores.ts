@@ -2,6 +2,11 @@ import type { Queryable } from '../../src/db/queryable';
 import type { PesquisasStore } from '../../src/pesquisas/pesquisasStore';
 import type { QuesitosStore } from '../../src/pesquisas/quesitosStore';
 
+// Shared across every test that spins up createApp — pass as `apiKey` and
+// set `Authorization: Bearer ${TEST_API_KEY}` on requests to routes behind
+// createApiKeyAuth.
+export const TEST_API_KEY = 'test-api-key';
+
 export function fakeDb(query: Queryable['query']): Queryable {
   return { query };
 }
@@ -14,6 +19,7 @@ export function fakePesquisasStore(overrides: Partial<PesquisasStore> = {}): Pes
     markMatched: jest.fn(),
     findByProtocolo: jest.fn().mockResolvedValue(null),
     markExtracted: jest.fn(),
+    findMany: jest.fn().mockResolvedValue([]),
     ...overrides,
   };
 }
