@@ -1,6 +1,7 @@
 import express, { type Express } from 'express';
 import type { Queryable } from './db/queryable';
 import { createHealthRouter } from './health/createHealthRouter';
+import { createNeedsReviewRouter } from './pesquisas/needsReviewRouter';
 import { createPesquisasRouter } from './pesquisas/pesquisasRouter';
 import type { PesquisasStore } from './pesquisas/pesquisasStore';
 import type { QuesitosStore } from './pesquisas/quesitosStore';
@@ -18,5 +19,6 @@ export function createApp(deps: AppDependencies): Express {
   app.use(createHealthRouter(deps.db));
   app.use(createPesquisasRouter(deps.pesquisasStore, deps.quesitosStore));
   app.use(createUnresolvedCandidatosRouter(deps.quesitosStore));
+  app.use(createNeedsReviewRouter(deps.quesitosStore));
   return app;
 }

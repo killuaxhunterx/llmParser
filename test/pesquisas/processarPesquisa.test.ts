@@ -54,6 +54,8 @@ function fakeQuesitosStore(): QuesitosStore & { inserted: Array<{ pesquisaId: nu
     findByPesquisaId: jest.fn().mockResolvedValue([]),
     findUnresolvedCandidato: jest.fn().mockResolvedValue([]),
     setCandidatoId: jest.fn(),
+    findNeedsReview: jest.fn().mockResolvedValue([]),
+    applyCorrection: jest.fn(),
   };
 }
 
@@ -212,6 +214,23 @@ describe('processarPesquisa', () => {
     expect(quesitosStore.inserted[0].quesitos).toEqual([
       insertedQuesito({ candidatoNomeExtraido: 'Fulano', percentual: 42.5, candidatoId: 42 }),
       insertedQuesito({ candidatoNomeExtraido: 'Zero Conhecido', percentual: 5.0, candidatoId: null }),
+    ]);
+  });
+
+  it('marks a quesito auto_published when its confidence is at or above the threshold, and needs_review when below it', async () => {
+    const store = fakeStore(pesquisa());
+    const quesitosStore = fakeQuesitosStore();
+    const extractor = fakeExtractor([
+      extractedQuesito({ candidatoNomeExtraido: 'Fulano', percentual: 42.5, confidenceScore: 0.7 }),
+      extractedQuesito({ candidatoNomeExtraido: 'Ciclano', percentual: 31.2, confidenceScore: 0.69 }),
+    ]);
+    const downloadPdf = jest.fn().mockResolvedValue(FIXTURE_PDF);
+
+    await processarPesquisa('BR-08602/2026', store, quesitosStore, extractor, fakeCandidatoMatcher(), downloadPdf);
+
+    expect(quesitosStore.inserted[0].quesitos).toEqual([
+      insertedQuesito({ candidatoNomeExtraido: 'Fulano', percentual: 42.5, confidenceScore: 0.7, reviewStatus: 'auto_published' }),
+      insertedQuesito({ candidatoNomeExtraido: 'Ciclano', percentual: 31.2, confidenceScore: 0.69, reviewStatus: 'needs_review' }),
     ]);
   });
 

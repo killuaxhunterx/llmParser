@@ -4,6 +4,7 @@ import { anoFromProtocolo } from './anoFromProtocolo';
 import { fetchPdf } from './fetchPdf';
 import type { PesquisasStore } from './pesquisasStore';
 import type { QuesitosStore } from './quesitosStore';
+import { reviewStatusForConfidence } from './quesitoReviewGate';
 
 /**
  * The primary extraction orchestration seam. Given a pesquisa whose
@@ -11,8 +12,9 @@ import type { QuesitosStore } from './quesitosStore';
  * discoverAndMatchResults), fetches the PDF, extracts every quesito present
  * (estimulada, espontânea, rejeição, 2º turno cenário) via the LLM, matches
  * each quesito's candidato against cubo_fato_candidato (leaving candidatoId
- * null when unresolved), persists them tagged with their tipo, and marks the
- * pesquisa extracted.
+ * null when unresolved), persists them tagged with their tipo and gated into
+ * auto_published or needs_review by extraction confidence (see
+ * reviewStatusForConfidence), and marks the pesquisa extracted.
  */
 export async function processarPesquisa(
   protocolo: string,
@@ -45,7 +47,7 @@ export async function processarPesquisa(
         percentual: quesito.percentual,
         candidatoId: match?.candidatoId ?? null,
         confidenceScore: quesito.confidenceScore,
-        reviewStatus: 'auto_published' as const,
+        reviewStatus: reviewStatusForConfidence(quesito.confidenceScore),
         adversarioNomeExtraido: quesito.adversarioNomeExtraido,
       };
     }),

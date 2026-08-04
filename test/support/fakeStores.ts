@@ -24,6 +24,8 @@ export function fakeQuesitosStore(overrides: Partial<QuesitosStore> = {}): Quesi
     findByPesquisaId: jest.fn().mockResolvedValue([]),
     findUnresolvedCandidato: jest.fn().mockResolvedValue([]),
     setCandidatoId: jest.fn().mockResolvedValue(true),
+    findNeedsReview: jest.fn().mockResolvedValue([]),
+    applyCorrection: jest.fn().mockResolvedValue(true),
     ...overrides,
   };
 }
