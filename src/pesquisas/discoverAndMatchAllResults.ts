@@ -12,17 +12,28 @@ import type { PesquisasStore } from './pesquisasStore';
  * Precedence is only resolved within one call — a pesquisa already matched
  * in a prior run has left `findPendingResult`'s result set, so a native
  * source discovering it in a later run won't retroactively override an
- * earlier Poder360 match. Returns how many pesquisas were matched.
+ * earlier Poder360 match. Each adapter's failure is isolated — one source
+ * being unreachable is logged (console.error) and treated as zero
+ * candidates from it, rather than aborting the whole run. Returns how many
+ * pesquisas were matched.
  */
 export async function discoverAndMatchAllResults(
   store: PesquisasStore,
   adapters: readonly ResultSourceAdapter[],
   after: Date,
 ): Promise<number> {
-  const [candidatesByAdapter, pending] = await Promise.all([
-    Promise.all(adapters.map((adapter) => adapter.discoverCandidates(after))),
+  const [settledByAdapter, pending] = await Promise.all([
+    Promise.allSettled(adapters.map((adapter) => adapter.discoverCandidates(after))),
     store.findPendingResult(),
   ]);
+
+  const candidatesByAdapter = settledByAdapter.map((settled, index) => {
+    if (settled.status === 'fulfilled') return settled.value;
+    // One source being unreachable shouldn't block matching against every
+    // other adapter's candidates — logged so an operator notices the gap.
+    console.error(`discoverAndMatchAllResults: adapter ${adapters[index].sourceName} failed`, settled.reason);
+    return [];
+  });
 
   const canonicalByProtocolo = new Map<string, ResultCandidate>();
   for (const candidate of candidatesByAdapter.flat()) {

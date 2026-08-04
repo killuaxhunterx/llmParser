@@ -30,4 +30,14 @@ export interface PesquisasStore {
   findByProtocolo(protocolo: string): Promise<Pesquisa | null>;
   markExtracted(protocolo: string): Promise<void>;
   findMany(filters: PesquisaFilters): Promise<Pesquisa[]>;
+  // pending_extraction (never attempted) and failed (attempted, didn't work
+  // last time) — both are due for an extraction attempt on the daily run.
+  findRetryable(): Promise<PendingPesquisa[]>;
+  markFailed(protocolo: string, reason: string): Promise<void>;
+  findFailed(): Promise<Pesquisa[]>;
+  // Resets a failed pesquisa back to pending_extraction so the next
+  // scheduled run picks it up sooner than waiting for its own retry cycle.
+  // Returns false when protocolo doesn't match a currently-failed pesquisa,
+  // so the caller can 404.
+  retryFailed(protocolo: string): Promise<boolean>;
 }

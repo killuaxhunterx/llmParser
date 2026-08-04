@@ -21,6 +21,7 @@ function pesquisa(overrides: Partial<Pesquisa> = {}): Pesquisa {
     status: 'extracted',
     fonteResultado: 'poder360',
     resultPdfUrl: 'https://static.poder360.com.br/x.pdf',
+    failureReason: null,
     createdAt: new Date('2026-01-06T00:00:00Z'),
     updatedAt: new Date('2026-01-07T00:00:00Z'),
     ...overrides,
@@ -75,6 +76,7 @@ describe('GET /pesquisas/:protocolo', () => {
       dataRegistro: '2026-01-06',
       status: 'extracted',
       fonteResultado: 'poder360',
+      failureReason: null,
       quesitos: [
         {
           tipo: 'estimulada',
@@ -253,6 +255,73 @@ describe('GET /pesquisas', () => {
 
   it('responds 401 without an Authorization header', async () => {
     const response = await request(app()).get('/pesquisas');
+
+    expect(response.status).toBe(401);
+  });
+});
+
+describe('GET /pesquisas/failed', () => {
+  it('lists failed pesquisas with their failure reason', async () => {
+    const pesquisasStore = fakePesquisasStore({
+      findFailed: jest.fn().mockResolvedValue([
+        pesquisa({ status: 'failed', failureReason: 'LLM extraction returned no text output' }),
+      ]),
+    });
+
+    const response = await request(app({ pesquisasStore })).get('/pesquisas/failed').set(auth);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toHaveLength(1);
+    expect(response.body[0].status).toBe('failed');
+    expect(response.body[0].failureReason).toBe('LLM extraction returned no text output');
+  });
+
+  it('is matched before /pesquisas/:protocolo, not swallowed by it', async () => {
+    const findByProtocolo = jest.fn();
+    const pesquisasStore = fakePesquisasStore({ findFailed: jest.fn().mockResolvedValue([]), findByProtocolo });
+
+    const response = await request(app({ pesquisasStore })).get('/pesquisas/failed').set(auth);
+
+    expect(response.status).toBe(200);
+    expect(findByProtocolo).not.toHaveBeenCalled();
+  });
+
+  it('responds 401 without an Authorization header', async () => {
+    const response = await request(app()).get('/pesquisas/failed');
+
+    expect(response.status).toBe(401);
+  });
+});
+
+describe('POST /pesquisas/:protocolo/retry', () => {
+  it('resets a failed pesquisa to pending_extraction and returns 204', async () => {
+    const pesquisasStore = fakePesquisasStore({ retryFailed: jest.fn().mockResolvedValue(true) });
+
+    const response = await request(app({ pesquisasStore })).post('/pesquisas/BR086022026/retry').set(auth);
+
+    expect(response.status).toBe(204);
+    expect(pesquisasStore.retryFailed).toHaveBeenCalledWith('BR086022026');
+  });
+
+  it('resolves a protocolo passed in its hyphen/slash form too', async () => {
+    const pesquisasStore = fakePesquisasStore({ retryFailed: jest.fn().mockResolvedValue(true) });
+
+    const response = await request(app({ pesquisasStore })).post('/pesquisas/BR-08602%2F2026/retry').set(auth);
+
+    expect(response.status).toBe(204);
+    expect(pesquisasStore.retryFailed).toHaveBeenCalledWith('BR086022026');
+  });
+
+  it('responds 404 when no failed pesquisa matches the protocolo', async () => {
+    const pesquisasStore = fakePesquisasStore({ retryFailed: jest.fn().mockResolvedValue(false) });
+
+    const response = await request(app({ pesquisasStore })).post('/pesquisas/BR099999026/retry').set(auth);
+
+    expect(response.status).toBe(404);
+  });
+
+  it('responds 401 without an Authorization header', async () => {
+    const response = await request(app()).post('/pesquisas/BR086022026/retry');
 
     expect(response.status).toBe(401);
   });

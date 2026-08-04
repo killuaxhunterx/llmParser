@@ -17,6 +17,7 @@ export function toPesquisaDto(pesquisa: Pesquisa, quesitos: readonly Quesito[]) 
     dataRegistro: pesquisa.dataRegistro,
     status: pesquisa.status,
     fonteResultado: pesquisa.fonteResultado,
+    failureReason: pesquisa.failureReason,
     quesitos: quesitos.map(toQuesitoDto),
   };
 }

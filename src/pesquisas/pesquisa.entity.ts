@@ -50,6 +50,11 @@ export class Pesquisa {
   @Column({ type: 'text', nullable: true })
   resultPdfUrl!: string | null;
 
+  // Set when status is 'failed' — why the last extraction attempt failed
+  // (download error, LLM error). Cleared back to null on retry.
+  @Column({ type: 'text', nullable: true })
+  failureReason!: string | null;
+
   @CreateDateColumn()
   createdAt!: Date;
 

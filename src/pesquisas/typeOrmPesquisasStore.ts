@@ -48,6 +48,26 @@ export class TypeOrmPesquisasStore implements PesquisasStore {
     await this.repo.update({ protocolo }, { status: 'extracted' });
   }
 
+  async findRetryable(): Promise<PendingPesquisa[]> {
+    return this.repo.find({
+      where: [{ status: 'pending_extraction' }, { status: 'failed' }],
+      select: { id: true, protocolo: true },
+    });
+  }
+
+  async markFailed(protocolo: string, reason: string): Promise<void> {
+    await this.repo.update({ protocolo }, { status: 'failed', failureReason: reason });
+  }
+
+  async findFailed(): Promise<Pesquisa[]> {
+    return this.repo.find({ where: { status: 'failed' } });
+  }
+
+  async retryFailed(protocolo: string): Promise<boolean> {
+    const result = await this.repo.update({ protocolo, status: 'failed' }, { status: 'pending_extraction', failureReason: null });
+    return (result.affected ?? 0) > 0;
+  }
+
   async findMany(filters: PesquisaFilters): Promise<Pesquisa[]> {
     const qb = this.repo.createQueryBuilder('pesquisa');
 

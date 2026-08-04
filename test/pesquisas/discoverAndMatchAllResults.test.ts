@@ -16,6 +16,10 @@ function fakeStore(pending: PendingPesquisa[]): PesquisasStore & { matched: Arra
     findByProtocolo: jest.fn(),
     markExtracted: jest.fn(),
     findMany: jest.fn(),
+    findRetryable: jest.fn(),
+    markFailed: jest.fn(),
+    findFailed: jest.fn(),
+    retryFailed: jest.fn(),
   };
 }
 
@@ -116,6 +120,30 @@ describe('discoverAndMatchAllResults', () => {
     expect(store.markMatched).not.toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('SP-01234/2026'));
     warnSpy.mockRestore();
+  });
+
+  it('logs an unreachable adapter and still matches candidates from the others', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const store = fakeStore([{ id: 1, protocolo: 'PR011662026' }]);
+    const broken: ResultSourceAdapter = {
+      sourceName: 'ipsos_ipec',
+      discoverCandidates: jest.fn().mockRejectedValue(new Error('HTTP 503')),
+    };
+    const parana = fakeAdapter('parana_pesquisas', [
+      {
+        protocolo: 'PR-01166/2026',
+        pdfUrl: 'https://paranapesquisas.com.br/wp-content/uploads/PR.pdf',
+        sourceName: 'parana_pesquisas',
+        publishedAt: after,
+      },
+    ]);
+
+    const matchedCount = await discoverAndMatchAllResults(store, [broken, parana], after);
+
+    expect(matchedCount).toBe(1);
+    expect(store.matched).toEqual([['PR011662026', 'parana_pesquisas', 'https://paranapesquisas.com.br/wp-content/uploads/PR.pdf']]);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('ipsos_ipec'), expect.any(Error));
+    errorSpy.mockRestore();
   });
 
   it('passes the after timestamp through to every adapter', async () => {

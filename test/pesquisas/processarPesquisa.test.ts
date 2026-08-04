@@ -23,6 +23,7 @@ function pesquisa(overrides: Partial<Pesquisa> = {}): Pesquisa {
     status: 'pending_extraction',
     fonteResultado: 'poder360',
     resultPdfUrl: 'https://static.poder360.com.br/x.pdf',
+    failureReason: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -42,6 +43,10 @@ function fakeStore(found: Pesquisa | null): PesquisasStore & { markedExtracted: 
       markedExtracted.push(protocolo);
     }),
     findMany: jest.fn(),
+    findRetryable: jest.fn(),
+    markFailed: jest.fn(),
+    findFailed: jest.fn(),
+    retryFailed: jest.fn(),
   };
 }
 

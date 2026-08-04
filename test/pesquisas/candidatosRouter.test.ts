@@ -21,6 +21,7 @@ function pesquisa(overrides: Partial<Pesquisa> = {}): Pesquisa {
     status: 'extracted',
     fonteResultado: 'poder360',
     resultPdfUrl: 'https://static.poder360.com.br/x.pdf',
+    failureReason: null,
     createdAt: new Date('2026-01-06T00:00:00Z'),
     updatedAt: new Date('2026-01-07T00:00:00Z'),
     ...overrides,
