@@ -97,6 +97,22 @@ describe('GET /pesquisas/:protocolo', () => {
     expect(pesquisasStore.findByProtocolo).toHaveBeenCalledWith('BR086022026');
   });
 
+  it('filters out non-estimulada quesitos, since this ticket only ever produces those', async () => {
+    const pesquisasStore = fakePesquisasStore({ findByProtocolo: jest.fn().mockResolvedValue(pesquisa()) });
+    const quesitosStore = fakeQuesitosStore({
+      findByPesquisaId: jest.fn().mockResolvedValue([
+        quesito({ tipo: 'estimulada', candidatoNomeExtraido: 'Fulano' }),
+        quesito({ id: 2, tipo: 'rejeicao', candidatoNomeExtraido: 'Fulano' }),
+      ]),
+    });
+    const app = createApp({ db: fakeDb(jest.fn()), pesquisasStore, quesitosStore });
+
+    const response = await request(app).get('/pesquisas/BR086022026');
+
+    expect(response.body.quesitos).toHaveLength(1);
+    expect(response.body.quesitos[0].tipo).toBe('estimulada');
+  });
+
   it('returns an empty quesitos array for a pesquisa still pending extraction', async () => {
     const pesquisasStore = fakePesquisasStore({
       findByProtocolo: jest.fn().mockResolvedValue(pesquisa({ status: 'pending_result', fonteResultado: null, resultPdfUrl: null })),

@@ -19,7 +19,12 @@ export async function discoverAndMatchResults(
   let matchedCount = 0;
   for (const candidate of candidates) {
     const match = matchToPesquisa(candidate, pending);
-    if (!match) continue;
+    if (!match) {
+      console.warn(
+        `discoverAndMatchResults: candidate protocolo ${candidate.protocolo} from ${candidate.sourceName} matched no pending pesquisa; discarding`,
+      );
+      continue;
+    }
     await store.markMatched(match.protocolo, candidate.sourceName, candidate.pdfUrl);
     matchedCount++;
   }

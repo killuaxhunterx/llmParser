@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { processarPesquisa } from '../../src/pesquisas/processarPesquisa';
 import type { Pesquisa } from '../../src/pesquisas/pesquisa.entity';
 import type { PesquisasStore } from '../../src/pesquisas/pesquisasStore';
@@ -56,6 +58,8 @@ function fakeExtractor(quesitos: ExtractedQuesito[]): LlmExtractor {
   return { extractEstimulada: jest.fn().mockResolvedValue(quesitos) };
 }
 
+const FIXTURE_PDF = readFileSync(join(__dirname, '../fixtures/pesquisa-estimulada.pdf'));
+
 describe('processarPesquisa', () => {
   it('fetches the matched PDF, persists the extracted quesitos, and marks the pesquisa extracted', async () => {
     const store = fakeStore(pesquisa());
@@ -64,13 +68,12 @@ describe('processarPesquisa', () => {
       { candidatoNomeExtraido: 'Fulano', partido: 'PT', percentual: 42.5, confidenceScore: 0.95 },
       { candidatoNomeExtraido: 'Ciclano', partido: null, percentual: 31.2, confidenceScore: 0.88 },
     ]);
-    const fakePdf = Buffer.from('%PDF-fake');
-    const downloadPdf = jest.fn().mockResolvedValue(fakePdf);
+    const downloadPdf = jest.fn().mockResolvedValue(FIXTURE_PDF);
 
     await processarPesquisa('BR-08602/2026', store, quesitosStore, extractor, downloadPdf);
 
     expect(downloadPdf).toHaveBeenCalledWith('https://static.poder360.com.br/x.pdf');
-    expect(extractor.extractEstimulada).toHaveBeenCalledWith(fakePdf);
+    expect(extractor.extractEstimulada).toHaveBeenCalledWith(FIXTURE_PDF);
     expect(quesitosStore.inserted).toEqual([
       {
         pesquisaId: 7,

@@ -41,7 +41,8 @@ describe('discoverAndMatchResults', () => {
     expect(store.matched).toEqual([['BR086022026', 'poder360', 'https://static.poder360.com.br/x.pdf']]);
   });
 
-  it('discards a candidate that matches no pending pesquisa, without persisting it', async () => {
+  it('discards a candidate that matches no pending pesquisa, without persisting it, and logs it', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     const store = fakeStore([{ id: 1, protocolo: 'BR086022026' }]);
     const adapter = fakeAdapter([
       { protocolo: 'SP-01234/2026', pdfUrl: 'https://static.poder360.com.br/y.pdf', sourceName: 'poder360', publishedAt: after },
@@ -51,6 +52,9 @@ describe('discoverAndMatchResults', () => {
 
     expect(matchedCount).toBe(0);
     expect(store.markMatched).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('SP-01234/2026'));
+
+    warnSpy.mockRestore();
   });
 
   it('passes the after timestamp through to the adapter', async () => {

@@ -17,7 +17,11 @@ export function createPesquisasRouter(pesquisasStore: PesquisasStore, quesitosSt
       return;
     }
 
-    const quesitos = await quesitosStore.findByPesquisaId(pesquisa.id);
+    // Ticket #3 only ever produces estimulada quesitos; #4 broadens
+    // extraction to the other tipos and should drop this filter then.
+    const quesitos = (await quesitosStore.findByPesquisaId(pesquisa.id)).filter(
+      (quesito) => quesito.tipo === 'estimulada',
+    );
 
     res.status(200).json({
       protocolo: pesquisa.protocolo,
