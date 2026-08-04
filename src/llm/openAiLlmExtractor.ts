@@ -3,12 +3,17 @@ import type { ExtractedQuesito, LlmExtractor } from './llmExtractor';
 
 const EXTRACTION_PROMPT =
   'Você recebe o PDF de resultado de uma pesquisa eleitoral brasileira. ' +
-  'Extraia apenas o quesito de intenção de voto estimulada (não espontânea, ' +
-  'não rejeição, não 2º turno) para o cargo principal da pesquisa. Para cada ' +
-  'candidato listado nesse quesito, retorne o nome exatamente como impresso ' +
-  'no PDF, o partido (ou null se não indicado), o percentual (número, sem o ' +
-  'símbolo de %) e um confidenceScore de 0 a 1 refletindo sua confiança de ' +
-  'que a leitura está correta.';
+  'Extraia todo quesito de intenção de voto presente para o cargo principal ' +
+  'da pesquisa: estimulada, espontânea, rejeição, e cada cenário de 2º turno ' +
+  'simulado. Marque cada quesito extraído com seu tipo ("estimulada", ' +
+  '"espontanea", "rejeicao" ou "segundo_turno_cenario"). Para cada candidato ' +
+  'listado em um quesito, retorne o nome exatamente como impresso no PDF, o ' +
+  'partido (ou null se não indicado), o percentual (número, sem o símbolo de ' +
+  '%) e um confidenceScore de 0 a 1 refletindo sua confiança de que a leitura ' +
+  'está correta. Para um quesito do tipo "segundo_turno_cenario", cada ' +
+  'candidato da dupla simulada é um registro separado, com ' +
+  'adversarioNomeExtraido preenchido com o nome do outro candidato da mesma ' +
+  'dupla; para todo outro tipo, adversarioNomeExtraido é null.';
 
 const RESPONSE_SCHEMA = {
   type: 'object',
@@ -18,12 +23,21 @@ const RESPONSE_SCHEMA = {
       items: {
         type: 'object',
         properties: {
+          tipo: { type: 'string', enum: ['estimulada', 'espontanea', 'rejeicao', 'segundo_turno_cenario'] },
           candidatoNomeExtraido: { type: 'string' },
           partido: { type: ['string', 'null'] },
           percentual: { type: 'number' },
           confidenceScore: { type: 'number' },
+          adversarioNomeExtraido: { type: ['string', 'null'] },
         },
-        required: ['candidatoNomeExtraido', 'partido', 'percentual', 'confidenceScore'],
+        required: [
+          'tipo',
+          'candidatoNomeExtraido',
+          'partido',
+          'percentual',
+          'confidenceScore',
+          'adversarioNomeExtraido',
+        ],
         additionalProperties: false,
       },
     },
@@ -44,7 +58,7 @@ export class OpenAiLlmExtractor implements LlmExtractor {
     private readonly model = 'gpt-5',
   ) {}
 
-  async extractEstimulada(pdf: Buffer): Promise<ExtractedQuesito[]> {
+  async extractQuesitos(pdf: Buffer): Promise<ExtractedQuesito[]> {
     const response = await this.client.responses.create({
       model: this.model,
       input: [
@@ -63,7 +77,7 @@ export class OpenAiLlmExtractor implements LlmExtractor {
       text: {
         format: {
           type: 'json_schema',
-          name: 'quesitos_estimulada',
+          name: 'quesitos',
           schema: RESPONSE_SCHEMA,
           strict: true,
         },

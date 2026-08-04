@@ -37,6 +37,7 @@ function quesito(overrides: Partial<Quesito> = {}): Quesito {
     candidatoId: null,
     confidenceScore: 0.95,
     reviewStatus: 'auto_published',
+    adversarioNomeExtraido: null,
     ...overrides,
   };
 }
@@ -72,6 +73,7 @@ describe('GET /pesquisas/:protocolo', () => {
           candidatoId: null,
           confidenceScore: 0.95,
           reviewStatus: 'auto_published',
+          adversarioNomeExtraido: null,
         },
       ],
     });
@@ -97,20 +99,42 @@ describe('GET /pesquisas/:protocolo', () => {
     expect(pesquisasStore.findByProtocolo).toHaveBeenCalledWith('BR086022026');
   });
 
-  it('filters out non-estimulada quesitos, since this ticket only ever produces those', async () => {
+  it('returns every quesito tipo for a pesquisa, including the 2º turno pairing', async () => {
     const pesquisasStore = fakePesquisasStore({ findByProtocolo: jest.fn().mockResolvedValue(pesquisa()) });
     const quesitosStore = fakeQuesitosStore({
       findByPesquisaId: jest.fn().mockResolvedValue([
-        quesito({ tipo: 'estimulada', candidatoNomeExtraido: 'Fulano' }),
-        quesito({ id: 2, tipo: 'rejeicao', candidatoNomeExtraido: 'Fulano' }),
+        quesito({ id: 1, tipo: 'estimulada', candidatoNomeExtraido: 'Fulano' }),
+        quesito({ id: 2, tipo: 'espontanea', candidatoNomeExtraido: 'Fulano' }),
+        quesito({ id: 3, tipo: 'rejeicao', candidatoNomeExtraido: 'Fulano' }),
+        quesito({
+          id: 4,
+          tipo: 'segundo_turno_cenario',
+          candidatoNomeExtraido: 'Fulano',
+          adversarioNomeExtraido: 'Beltrano',
+        }),
+        quesito({
+          id: 5,
+          tipo: 'segundo_turno_cenario',
+          candidatoNomeExtraido: 'Beltrano',
+          adversarioNomeExtraido: 'Fulano',
+        }),
       ]),
     });
     const app = createApp({ db: fakeDb(jest.fn()), pesquisasStore, quesitosStore });
 
     const response = await request(app).get('/pesquisas/BR086022026');
 
-    expect(response.body.quesitos).toHaveLength(1);
-    expect(response.body.quesitos[0].tipo).toBe('estimulada');
+    expect(response.body.quesitos).toHaveLength(5);
+    expect(response.body.quesitos.map((q: { tipo: string }) => q.tipo)).toEqual([
+      'estimulada',
+      'espontanea',
+      'rejeicao',
+      'segundo_turno_cenario',
+      'segundo_turno_cenario',
+    ]);
+    const [, , , fulanoCenario, beltranoCenario] = response.body.quesitos;
+    expect(fulanoCenario.adversarioNomeExtraido).toBe('Beltrano');
+    expect(beltranoCenario.adversarioNomeExtraido).toBe('Fulano');
   });
 
   it('returns an empty quesitos array for a pesquisa still pending extraction', async () => {

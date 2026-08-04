@@ -55,7 +55,33 @@ function fakeQuesitosStore(): QuesitosStore & { inserted: Array<{ pesquisaId: nu
 }
 
 function fakeExtractor(quesitos: ExtractedQuesito[]): LlmExtractor {
-  return { extractEstimulada: jest.fn().mockResolvedValue(quesitos) };
+  return { extractQuesitos: jest.fn().mockResolvedValue(quesitos) };
+}
+
+function extractedQuesito(overrides: Partial<ExtractedQuesito> = {}): ExtractedQuesito {
+  return {
+    tipo: 'estimulada',
+    candidatoNomeExtraido: 'Fulano',
+    partido: 'PT',
+    percentual: 42.5,
+    confidenceScore: 0.95,
+    adversarioNomeExtraido: null,
+    ...overrides,
+  };
+}
+
+function insertedQuesito(overrides: Partial<QuesitoToInsert> = {}): QuesitoToInsert {
+  return {
+    tipo: 'estimulada',
+    candidatoNomeExtraido: 'Fulano',
+    partido: 'PT',
+    percentual: 42.5,
+    candidatoId: null,
+    confidenceScore: 0.95,
+    reviewStatus: 'auto_published',
+    adversarioNomeExtraido: null,
+    ...overrides,
+  };
 }
 
 const FIXTURE_PDF = readFileSync(join(__dirname, '../fixtures/pesquisa-estimulada.pdf'));
@@ -65,41 +91,70 @@ describe('processarPesquisa', () => {
     const store = fakeStore(pesquisa());
     const quesitosStore = fakeQuesitosStore();
     const extractor = fakeExtractor([
-      { candidatoNomeExtraido: 'Fulano', partido: 'PT', percentual: 42.5, confidenceScore: 0.95 },
-      { candidatoNomeExtraido: 'Ciclano', partido: null, percentual: 31.2, confidenceScore: 0.88 },
+      extractedQuesito({ candidatoNomeExtraido: 'Fulano', partido: 'PT', percentual: 42.5, confidenceScore: 0.95 }),
+      extractedQuesito({ candidatoNomeExtraido: 'Ciclano', partido: null, percentual: 31.2, confidenceScore: 0.88 }),
     ]);
     const downloadPdf = jest.fn().mockResolvedValue(FIXTURE_PDF);
 
     await processarPesquisa('BR-08602/2026', store, quesitosStore, extractor, downloadPdf);
 
     expect(downloadPdf).toHaveBeenCalledWith('https://static.poder360.com.br/x.pdf');
-    expect(extractor.extractEstimulada).toHaveBeenCalledWith(FIXTURE_PDF);
+    expect(extractor.extractQuesitos).toHaveBeenCalledWith(FIXTURE_PDF);
     expect(quesitosStore.inserted).toEqual([
       {
         pesquisaId: 7,
         quesitos: [
-          {
-            tipo: 'estimulada',
-            candidatoNomeExtraido: 'Fulano',
-            partido: 'PT',
-            percentual: 42.5,
-            candidatoId: null,
-            confidenceScore: 0.95,
-            reviewStatus: 'auto_published',
-          },
-          {
-            tipo: 'estimulada',
-            candidatoNomeExtraido: 'Ciclano',
-            partido: null,
-            percentual: 31.2,
-            candidatoId: null,
-            confidenceScore: 0.88,
-            reviewStatus: 'auto_published',
-          },
+          insertedQuesito({ candidatoNomeExtraido: 'Fulano', partido: 'PT', percentual: 42.5, confidenceScore: 0.95 }),
+          insertedQuesito({ candidatoNomeExtraido: 'Ciclano', partido: null, percentual: 31.2, confidenceScore: 0.88 }),
         ],
       },
     ]);
     expect(store.markedExtracted).toEqual(['BR-08602/2026']);
+  });
+
+  it('tags espontânea, rejeição, and 2º turno cenário quesitos with their tipo, recording the 2º turno pairing', async () => {
+    const store = fakeStore(pesquisa());
+    const quesitosStore = fakeQuesitosStore();
+    const extractor = fakeExtractor([
+      extractedQuesito({ tipo: 'espontanea', percentual: 20.1, confidenceScore: 0.8 }),
+      extractedQuesito({ tipo: 'rejeicao', percentual: 35.0, confidenceScore: 0.9 }),
+      extractedQuesito({
+        tipo: 'segundo_turno_cenario',
+        percentual: 48.0,
+        confidenceScore: 0.92,
+        adversarioNomeExtraido: 'Beltrano',
+      }),
+      extractedQuesito({
+        tipo: 'segundo_turno_cenario',
+        candidatoNomeExtraido: 'Beltrano',
+        partido: 'PSDB',
+        percentual: 40.0,
+        confidenceScore: 0.91,
+        adversarioNomeExtraido: 'Fulano',
+      }),
+    ]);
+    const downloadPdf = jest.fn().mockResolvedValue(FIXTURE_PDF);
+
+    await processarPesquisa('BR-08602/2026', store, quesitosStore, extractor, downloadPdf);
+
+    expect(quesitosStore.inserted[0].quesitos).toEqual([
+      insertedQuesito({ tipo: 'espontanea', percentual: 20.1, confidenceScore: 0.8 }),
+      insertedQuesito({ tipo: 'rejeicao', percentual: 35.0, confidenceScore: 0.9 }),
+      insertedQuesito({
+        tipo: 'segundo_turno_cenario',
+        percentual: 48.0,
+        confidenceScore: 0.92,
+        adversarioNomeExtraido: 'Beltrano',
+      }),
+      insertedQuesito({
+        tipo: 'segundo_turno_cenario',
+        candidatoNomeExtraido: 'Beltrano',
+        partido: 'PSDB',
+        percentual: 40.0,
+        confidenceScore: 0.91,
+        adversarioNomeExtraido: 'Fulano',
+      }),
+    ]);
   });
 
   it('throws when no pesquisa is registered for the protocolo', async () => {

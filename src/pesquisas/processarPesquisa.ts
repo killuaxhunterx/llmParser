@@ -6,8 +6,9 @@ import type { QuesitosStore } from './quesitosStore';
 /**
  * The primary extraction orchestration seam. Given a pesquisa whose
  * fonte_resultado and result PDF are already matched (see
- * discoverAndMatchResults), fetches the PDF, extracts the estimulada
- * quesito(s) via the LLM, persists them, and marks the pesquisa extracted.
+ * discoverAndMatchResults), fetches the PDF, extracts every quesito present
+ * (estimulada, espontânea, rejeição, 2º turno cenário) via the LLM, persists
+ * them tagged with their tipo, and marks the pesquisa extracted.
  */
 export async function processarPesquisa(
   protocolo: string,
@@ -25,18 +26,19 @@ export async function processarPesquisa(
   }
 
   const pdf = await downloadPdf(pesquisa.resultPdfUrl);
-  const extracted = await extractor.extractEstimulada(pdf);
+  const extracted = await extractor.extractQuesitos(pdf);
 
   await quesitosStore.insertMany(
     pesquisa.id,
     extracted.map((quesito) => ({
-      tipo: 'estimulada' as const,
+      tipo: quesito.tipo,
       candidatoNomeExtraido: quesito.candidatoNomeExtraido,
       partido: quesito.partido,
       percentual: quesito.percentual,
       candidatoId: null,
       confidenceScore: quesito.confidenceScore,
       reviewStatus: 'auto_published' as const,
+      adversarioNomeExtraido: quesito.adversarioNomeExtraido,
     })),
   );
 

@@ -8,6 +8,7 @@ export interface QuesitoToInsert {
   candidatoId: number | null;
   confidenceScore: number | null;
   reviewStatus: ReviewStatus | null;
+  adversarioNomeExtraido: string | null;
 }
 
 export interface QuesitosStore {

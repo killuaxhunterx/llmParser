@@ -35,4 +35,11 @@ export class Quesito {
 
   @Column({ name: 'review_status', type: 'varchar', nullable: true })
   reviewStatus!: ReviewStatus | null;
+
+  // Only set for tipo 'segundo_turno_cenario': the name of the opposing
+  // candidato in that simulated pairing, as extracted from the PDF. Denormalized
+  // onto each row (rather than a shared cenario grouping key) so a single
+  // quesito row is self-describing without joining against its sibling row.
+  @Column({ name: 'adversario_nome_extraido', type: 'text', nullable: true })
+  adversarioNomeExtraido!: string | null;
 }

@@ -17,11 +17,7 @@ export function createPesquisasRouter(pesquisasStore: PesquisasStore, quesitosSt
       return;
     }
 
-    // Ticket #3 only ever produces estimulada quesitos; #4 broadens
-    // extraction to the other tipos and should drop this filter then.
-    const quesitos = (await quesitosStore.findByPesquisaId(pesquisa.id)).filter(
-      (quesito) => quesito.tipo === 'estimulada',
-    );
+    const quesitos = await quesitosStore.findByPesquisaId(pesquisa.id);
 
     res.status(200).json({
       protocolo: pesquisa.protocolo,
@@ -44,6 +40,7 @@ export function createPesquisasRouter(pesquisasStore: PesquisasStore, quesitosSt
         candidatoId: quesito.candidatoId,
         confidenceScore: quesito.confidenceScore,
         reviewStatus: quesito.reviewStatus,
+        adversarioNomeExtraido: quesito.adversarioNomeExtraido,
       })),
     });
   });
