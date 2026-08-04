@@ -5,6 +5,7 @@ import type { Pesquisa } from '../../src/pesquisas/pesquisa.entity';
 import type { PesquisasStore } from '../../src/pesquisas/pesquisasStore';
 import type { QuesitosStore, QuesitoToInsert } from '../../src/pesquisas/quesitosStore';
 import type { ExtractedQuesito, LlmExtractor } from '../../src/llm/llmExtractor';
+import type { CandidatoMatcher } from '../../src/candidatos/candidatoMatcher';
 
 function pesquisa(overrides: Partial<Pesquisa> = {}): Pesquisa {
   return {
@@ -51,11 +52,42 @@ function fakeQuesitosStore(): QuesitosStore & { inserted: Array<{ pesquisaId: nu
       inserted.push({ pesquisaId, quesitos });
     }),
     findByPesquisaId: jest.fn().mockResolvedValue([]),
+    findUnresolvedCandidato: jest.fn().mockResolvedValue([]),
+    setCandidatoId: jest.fn(),
   };
 }
 
 function fakeExtractor(quesitos: ExtractedQuesito[]): LlmExtractor {
   return { extractQuesitos: jest.fn().mockResolvedValue(quesitos) };
+}
+
+// Always-unresolved by default — tests that care about a resolved match use
+// seededCandidatoMatcher instead.
+function fakeCandidatoMatcher(): CandidatoMatcher {
+  return { findMatch: jest.fn().mockResolvedValue(null) };
+}
+
+interface SeededCandidato {
+  candidatoId: number;
+  nome: string;
+  cargo: string;
+  uf: string;
+  ano: number;
+}
+
+/**
+ * Stands in for PgCandidatoMatcher's cubo_fato_candidato query: an in-memory
+ * registry seeded with known candidatos, matched by exact nome/cargo/uf/ano.
+ */
+function seededCandidatoMatcher(seed: readonly SeededCandidato[]): CandidatoMatcher {
+  return {
+    findMatch: jest.fn(async (nomeExtraido: string, scope: { cargo: string; uf: string; ano: number }) => {
+      const found = seed.find(
+        (c) => c.nome === nomeExtraido && c.cargo === scope.cargo && c.uf === scope.uf && c.ano === scope.ano,
+      );
+      return found ? { candidatoId: found.candidatoId, confidence: 0.9 } : null;
+    }),
+  };
 }
 
 function extractedQuesito(overrides: Partial<ExtractedQuesito> = {}): ExtractedQuesito {
@@ -96,7 +128,7 @@ describe('processarPesquisa', () => {
     ]);
     const downloadPdf = jest.fn().mockResolvedValue(FIXTURE_PDF);
 
-    await processarPesquisa('BR-08602/2026', store, quesitosStore, extractor, downloadPdf);
+    await processarPesquisa('BR-08602/2026', store, quesitosStore, extractor, fakeCandidatoMatcher(), downloadPdf);
 
     expect(downloadPdf).toHaveBeenCalledWith('https://static.poder360.com.br/x.pdf');
     expect(extractor.extractQuesitos).toHaveBeenCalledWith(FIXTURE_PDF);
@@ -135,7 +167,7 @@ describe('processarPesquisa', () => {
     ]);
     const downloadPdf = jest.fn().mockResolvedValue(FIXTURE_PDF);
 
-    await processarPesquisa('BR-08602/2026', store, quesitosStore, extractor, downloadPdf);
+    await processarPesquisa('BR-08602/2026', store, quesitosStore, extractor, fakeCandidatoMatcher(), downloadPdf);
 
     expect(quesitosStore.inserted[0].quesitos).toEqual([
       insertedQuesito({ tipo: 'espontanea', percentual: 20.1, confidenceScore: 0.8 }),
@@ -157,14 +189,40 @@ describe('processarPesquisa', () => {
     ]);
   });
 
+  it('sets candidatoId when the extracted candidato resolves against the registry, and leaves it null otherwise', async () => {
+    const store = fakeStore(pesquisa());
+    const quesitosStore = fakeQuesitosStore();
+    const extractor = fakeExtractor([
+      extractedQuesito({ candidatoNomeExtraido: 'Fulano', percentual: 42.5 }),
+      extractedQuesito({ candidatoNomeExtraido: 'Zero Conhecido', percentual: 5.0 }),
+    ]);
+    const candidatoMatcher = seededCandidatoMatcher([
+      { candidatoId: 42, nome: 'Fulano', cargo: 'Presidente', uf: 'BR', ano: 2026 },
+    ]);
+    const downloadPdf = jest.fn().mockResolvedValue(FIXTURE_PDF);
+
+    await processarPesquisa('BR-08602/2026', store, quesitosStore, extractor, candidatoMatcher, downloadPdf);
+
+    expect(candidatoMatcher.findMatch).toHaveBeenCalledWith('Fulano', { cargo: 'Presidente', uf: 'BR', ano: 2026 });
+    expect(candidatoMatcher.findMatch).toHaveBeenCalledWith('Zero Conhecido', {
+      cargo: 'Presidente',
+      uf: 'BR',
+      ano: 2026,
+    });
+    expect(quesitosStore.inserted[0].quesitos).toEqual([
+      insertedQuesito({ candidatoNomeExtraido: 'Fulano', percentual: 42.5, candidatoId: 42 }),
+      insertedQuesito({ candidatoNomeExtraido: 'Zero Conhecido', percentual: 5.0, candidatoId: null }),
+    ]);
+  });
+
   it('throws when no pesquisa is registered for the protocolo', async () => {
     const store = fakeStore(null);
     const quesitosStore = fakeQuesitosStore();
     const extractor = fakeExtractor([]);
 
-    await expect(processarPesquisa('BR-00000/2026', store, quesitosStore, extractor)).rejects.toThrow(
-      /No pesquisa registered/,
-    );
+    await expect(
+      processarPesquisa('BR-00000/2026', store, quesitosStore, extractor, fakeCandidatoMatcher()),
+    ).rejects.toThrow(/No pesquisa registered/);
   });
 
   it('throws when the pesquisa has no matched result PDF yet', async () => {
@@ -172,8 +230,8 @@ describe('processarPesquisa', () => {
     const quesitosStore = fakeQuesitosStore();
     const extractor = fakeExtractor([]);
 
-    await expect(processarPesquisa('BR-08602/2026', store, quesitosStore, extractor)).rejects.toThrow(
-      /no matched result PDF/,
-    );
+    await expect(
+      processarPesquisa('BR-08602/2026', store, quesitosStore, extractor, fakeCandidatoMatcher()),
+    ).rejects.toThrow(/no matched result PDF/);
   });
 });

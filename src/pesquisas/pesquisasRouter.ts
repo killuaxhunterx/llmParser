@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { normalizeProtocolo } from '../resultSources/normalizeProtocolo';
 import type { PesquisasStore } from './pesquisasStore';
 import type { QuesitosStore } from './quesitosStore';
+import { toQuesitoDto } from './quesitoDto';
 
 export function createPesquisasRouter(pesquisasStore: PesquisasStore, quesitosStore: QuesitosStore): Router {
   const router = Router();
@@ -32,16 +33,7 @@ export function createPesquisasRouter(pesquisasStore: PesquisasStore, quesitosSt
       dataRegistro: pesquisa.dataRegistro,
       status: pesquisa.status,
       fonteResultado: pesquisa.fonteResultado,
-      quesitos: quesitos.map((quesito) => ({
-        tipo: quesito.tipo,
-        candidatoNomeExtraido: quesito.candidatoNomeExtraido,
-        partido: quesito.partido,
-        percentual: quesito.percentual,
-        candidatoId: quesito.candidatoId,
-        confidenceScore: quesito.confidenceScore,
-        reviewStatus: quesito.reviewStatus,
-        adversarioNomeExtraido: quesito.adversarioNomeExtraido,
-      })),
+      quesitos: quesitos.map(toQuesitoDto),
     });
   });
 

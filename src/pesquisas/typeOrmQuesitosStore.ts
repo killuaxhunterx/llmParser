@@ -1,4 +1,5 @@
 import type { DataSource } from 'typeorm';
+import { IsNull } from 'typeorm';
 import { Quesito } from './quesito.entity';
 import type { QuesitosStore, QuesitoToInsert } from './quesitosStore';
 
@@ -17,5 +18,14 @@ export class TypeOrmQuesitosStore implements QuesitosStore {
 
   async findByPesquisaId(pesquisaId: number): Promise<Quesito[]> {
     return this.repo.find({ where: { pesquisaId } });
+  }
+
+  async findUnresolvedCandidato(): Promise<Quesito[]> {
+    return this.repo.find({ where: { candidatoId: IsNull() } });
+  }
+
+  async setCandidatoId(quesitoId: number, candidatoId: number): Promise<boolean> {
+    const result = await this.repo.update({ id: quesitoId }, { candidatoId });
+    return (result.affected ?? 0) > 0;
   }
 }

@@ -22,6 +22,8 @@ export function fakeQuesitosStore(overrides: Partial<QuesitosStore> = {}): Quesi
   return {
     insertMany: jest.fn(),
     findByPesquisaId: jest.fn().mockResolvedValue([]),
+    findUnresolvedCandidato: jest.fn().mockResolvedValue([]),
+    setCandidatoId: jest.fn().mockResolvedValue(true),
     ...overrides,
   };
 }
