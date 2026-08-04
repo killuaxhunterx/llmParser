@@ -1,0 +1,38 @@
+import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
+
+export type QuesitoTipo = 'estimulada' | 'espontanea' | 'rejeicao' | 'segundo_turno_cenario';
+
+export type ReviewStatus = 'auto_published' | 'needs_review' | 'reviewed';
+
+@Entity({ name: 'quesitos' })
+export class Quesito {
+  @PrimaryGeneratedColumn()
+  id!: number;
+
+  // Plain FK column, not a TypeORM relation — the DB-level foreign key
+  // constraint (see the migration) is enough for this ticket's needs, and
+  // avoids double-mapping the same column via both a relation and a column.
+  @Column({ name: 'pesquisa_id' })
+  pesquisaId!: number;
+
+  @Column({ type: 'varchar' })
+  tipo!: QuesitoTipo;
+
+  @Column({ name: 'candidato_nome_extraido' })
+  candidatoNomeExtraido!: string;
+
+  @Column({ type: 'text', nullable: true })
+  partido!: string | null;
+
+  @Column({ type: 'numeric', precision: 5, scale: 2 })
+  percentual!: number;
+
+  @Column({ name: 'candidato_id', type: 'int', nullable: true })
+  candidatoId!: number | null;
+
+  @Column({ name: 'confidence_score', type: 'numeric', precision: 4, scale: 3, nullable: true })
+  confidenceScore!: number | null;
+
+  @Column({ name: 'review_status', type: 'varchar', nullable: true })
+  reviewStatus!: ReviewStatus | null;
+}
