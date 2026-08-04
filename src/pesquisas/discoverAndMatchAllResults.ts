@@ -5,14 +5,14 @@ import type { ResultCandidate, ResultSourceAdapter } from '../resultSources/resu
 import type { PesquisasStore } from './pesquisasStore';
 
 /**
- * Polls every given result-source adapter for candidates published since
- * `after` and matches each against the pesquisas still waiting for a result,
- * the same way discoverAndMatchResults does for a single adapter. When more
- * than one adapter reports a candidate for the same protocolo in this pass,
- * resolveCanonicalSource picks the one that gets persisted; the other is
- * logged as a consistency cross-check rather than silently dropped or
- * allowed to overwrite the canonical record. Returns how many pesquisas were
- * matched.
+ * Polls every given adapter for candidates and matches each against pending
+ * pesquisas. When more than one adapter reports the same protocolo in this
+ * pass, resolveCanonicalSource picks which one gets persisted, logging the
+ * other as a cross-check rather than overwriting the canonical record.
+ * Precedence is only resolved within one call — a pesquisa already matched
+ * in a prior run has left `findPendingResult`'s result set, so a native
+ * source discovering it in a later run won't retroactively override an
+ * earlier Poder360 match. Returns how many pesquisas were matched.
  */
 export async function discoverAndMatchAllResults(
   store: PesquisasStore,
