@@ -4,27 +4,45 @@ import { PgCandidatoMatcher } from './candidatos/pgCandidatoMatcher';
 import cuboDataSource from './db/cuboDataSource';
 import dataSource from './db/dataSource';
 import { OpenAiLlmExtractor } from './llm/openAiLlmExtractor';
+import type { PesquisasStore } from './pesquisas/pesquisasStore';
+import { runDailyPipeline, type DailyPipelineDeps } from './pesquisas/runDailyPipeline';
+import { runHistoricalBackfillDiscovery } from './pesquisas/runHistoricalBackfillDiscovery';
 import { TypeOrmPesquisasStore } from './pesquisas/typeOrmPesquisasStore';
 import { TypeOrmQuesitosStore } from './pesquisas/typeOrmQuesitosStore';
-import { runDailyPipeline, type DailyPipelineDeps } from './pesquisas/runDailyPipeline';
 import { createAtlasIntelAdapter } from './resultSources/atlasintel/atlasIntelAdapter';
 import { createIpsosIpecAdapter } from './resultSources/ipsosIpec/ipsosIpecAdapter';
 import { createParanaPesquisasAdapter } from './resultSources/paranaPesquisas/paranaPesquisasAdapter';
 import { createPoder360Adapter } from './resultSources/poder360/poder360Adapter';
-import { startDailyScheduler } from './scheduler';
+import { startIntervalScheduler } from './scheduler';
+import { backfillYears } from './tse/backfillYears';
 import { fetchTseCatalog } from './tse/fetchTseCatalog';
+import { fetchTseCatalogRange } from './tse/fetchTseCatalogRange';
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
 const API_KEY = process.env.API_KEY;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+// Historical TSE data essentially never changes once published (unlike the
+// current cycle, which gains new registrations daily) — a weekly recheck is
+// plenty, and keeps backfill's own discovery cost off the daily path.
+const BACKFILL_DISCOVERY_INTERVAL_MS = 7 * ONE_DAY_MS;
+// The election cycle llmParser is currently tracking — see anoFromProtocolo
+// and the parent PRD's "current 2026 cycle" framing. Everything from
+// backfillYears(CURRENT_CYCLE_YEAR) and earlier is historical backfill.
+const CURRENT_CYCLE_YEAR = 2026;
 
 async function runScheduledPipeline(deps: DailyPipelineDeps): Promise<void> {
   const after = new Date(Date.now() - ONE_DAY_MS);
-  const result = await runDailyPipeline(deps, after);
+  const result = await runDailyPipeline(deps, after, CURRENT_CYCLE_YEAR);
   console.log(
     `Daily pipeline run complete: registered=${result.registered} matched=${result.matched} ` +
       `extracted=${result.extracted.length} failed=${result.failed.length} errors=${result.errors.length}`,
   );
+}
+
+async function runScheduledHistoricalBackfillDiscovery(pesquisasStore: PesquisasStore): Promise<void> {
+  const years = backfillYears(CURRENT_CYCLE_YEAR);
+  const result = await runHistoricalBackfillDiscovery(pesquisasStore, () => fetchTseCatalogRange(years));
+  console.log(`Historical backfill discovery complete: registered=${result.registered} errors=${result.errors.length}`);
 }
 
 async function main(): Promise<void> {
@@ -48,9 +66,10 @@ async function main(): Promise<void> {
     extractor: new OpenAiLlmExtractor(),
     candidatoMatcher: new PgCandidatoMatcher(cuboDataSource),
     adapters: [createAtlasIntelAdapter(), createPoder360Adapter(), createParanaPesquisasAdapter(), createIpsosIpecAdapter()],
-    fetchCatalog: fetchTseCatalog,
+    fetchCatalog: () => fetchTseCatalog(CURRENT_CYCLE_YEAR),
   };
-  startDailyScheduler(() => runScheduledPipeline(pipelineDeps), ONE_DAY_MS);
+  startIntervalScheduler(() => runScheduledPipeline(pipelineDeps), ONE_DAY_MS);
+  startIntervalScheduler(() => runScheduledHistoricalBackfillDiscovery(pesquisasStore), BACKFILL_DISCOVERY_INTERVAL_MS);
 }
 
 main().catch((error: unknown) => {

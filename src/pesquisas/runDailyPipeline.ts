@@ -3,10 +3,18 @@ import type { LlmExtractor } from '../llm/llmExtractor';
 import type { ResultSourceAdapter } from '../resultSources/resultCandidate';
 import type { TseCatalogEntry } from '../tse/tseCatalogEntry';
 import { discoverAndMatchAllResults } from './discoverAndMatchAllResults';
+import { errorMessage, isolatedStep } from './isolatedStep';
+import { partitionByCycle } from './partitionByCycle';
 import { processarPesquisa } from './processarPesquisa';
 import type { PendingPesquisa, PesquisasStore } from './pesquisasStore';
 import type { QuesitosStore } from './quesitosStore';
 import { registerNewPesquisas } from './registerNewPesquisas';
+
+// How many historical (non-current-cycle) pesquisas get an extraction
+// attempt per run, once every current-cycle one already has — backfill's
+// "distinct lower pace" (see issue #9): a large historical backlog degrades
+// gracefully across many runs instead of dominating a single one's cost/time.
+export const DEFAULT_BACKFILL_BATCH_SIZE = 20;
 
 export interface DailyPipelineDeps {
   pesquisasStore: PesquisasStore;
@@ -16,6 +24,7 @@ export interface DailyPipelineDeps {
   adapters: readonly ResultSourceAdapter[];
   fetchCatalog: () => Promise<readonly TseCatalogEntry[]>;
   downloadPdf?: (url: string) => Promise<Buffer>;
+  backfillBatchSize?: number;
 }
 
 export interface DailyPipelineResult {
@@ -41,35 +50,43 @@ export interface DailyPipelineResult {
  * outage, a failure to even list retryable pesquisas, or one pesquisa's own
  * extraction failure each degrade that part of the run rather than aborting
  * the rest of it.
+ *
+ * Retryable pesquisas from cycleYear (the current election cycle) are always
+ * extracted first and without limit; only once every one of those is done
+ * does backfill's historical backlog get a look-in, capped at
+ * backfillBatchSize per run (see DEFAULT_BACKFILL_BATCH_SIZE) — the current
+ * cycle's daily processing is never slowed down by how large the historical
+ * backlog is.
  */
-export async function runDailyPipeline(deps: DailyPipelineDeps, after: Date): Promise<DailyPipelineResult> {
+export async function runDailyPipeline(deps: DailyPipelineDeps, after: Date, cycleYear: number): Promise<DailyPipelineResult> {
   const errors: string[] = [];
-  let registered = 0;
-  let matched = 0;
 
-  try {
+  const [registeredEntries, catalogError] = await isolatedStep('TSE catalog discovery failed', async () => {
     const catalog = await deps.fetchCatalog();
-    registered = (await registerNewPesquisas(deps.pesquisasStore, catalog)).length;
-  } catch (error) {
-    errors.push(recordRunError('TSE catalog discovery failed', error));
-  }
+    return registerNewPesquisas(deps.pesquisasStore, catalog);
+  });
+  if (catalogError) errors.push(catalogError);
+  const registered = registeredEntries?.length ?? 0;
 
-  try {
-    matched = await discoverAndMatchAllResults(deps.pesquisasStore, deps.adapters, after);
-  } catch (error) {
-    errors.push(recordRunError('Result-source discovery failed', error));
-  }
+  const [matchedCount, discoveryError] = await isolatedStep('Result-source discovery failed', () =>
+    discoverAndMatchAllResults(deps.pesquisasStore, deps.adapters, after),
+  );
+  if (discoveryError) errors.push(discoveryError);
+  const matched = matchedCount ?? 0;
 
-  let retryable: PendingPesquisa[] = [];
-  try {
-    retryable = await deps.pesquisasStore.findRetryable();
-  } catch (error) {
-    errors.push(recordRunError('Fetching retryable pesquisas failed', error));
-  }
+  const [retryableResult, retryableError] = await isolatedStep('Fetching retryable pesquisas failed', () =>
+    deps.pesquisasStore.findRetryable(),
+  );
+  if (retryableError) errors.push(retryableError);
+  const retryable: PendingPesquisa[] = retryableResult ?? [];
+
+  const { currentCycle, historical } = partitionByCycle(retryable, cycleYear);
+  const backfillBatchSize = deps.backfillBatchSize ?? DEFAULT_BACKFILL_BATCH_SIZE;
+  const toExtract = [...currentCycle, ...historical.slice(0, backfillBatchSize)];
 
   const extracted: string[] = [];
   const failed: Array<{ protocolo: string; reason: string }> = [];
-  for (const pesquisa of retryable) {
+  for (const pesquisa of toExtract) {
     try {
       await processarPesquisa(
         pesquisa.protocolo,
@@ -89,14 +106,4 @@ export async function runDailyPipeline(deps: DailyPipelineDeps, after: Date): Pr
   }
 
   return { registered, matched, extracted, failed, errors };
-}
-
-function recordRunError(label: string, error: unknown): string {
-  const message = `${label}: ${errorMessage(error)}`;
-  console.error(`runDailyPipeline: ${message}`);
-  return message;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

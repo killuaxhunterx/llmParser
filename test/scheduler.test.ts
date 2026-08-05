@@ -1,6 +1,6 @@
-import { startDailyScheduler } from '../src/scheduler';
+import { startIntervalScheduler } from '../src/scheduler';
 
-describe('startDailyScheduler', () => {
+describe('startIntervalScheduler', () => {
   beforeEach(() => {
     jest.useFakeTimers();
   });
@@ -12,7 +12,7 @@ describe('startDailyScheduler', () => {
   it('runs the pipeline immediately on start, then again once per interval', async () => {
     const runPipeline = jest.fn().mockResolvedValue(undefined);
 
-    const handle = startDailyScheduler(runPipeline, 1000);
+    const handle = startIntervalScheduler(runPipeline, 1000);
     await Promise.resolve();
     expect(runPipeline).toHaveBeenCalledTimes(1);
 
@@ -31,10 +31,10 @@ describe('startDailyScheduler', () => {
     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const runPipeline = jest.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(undefined);
 
-    const handle = startDailyScheduler(runPipeline, 1000);
+    const handle = startIntervalScheduler(runPipeline, 1000);
     await Promise.resolve();
     await Promise.resolve();
-    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('daily pipeline run failed'), expect.any(Error));
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('scheduled run failed'), expect.any(Error));
 
     jest.advanceTimersByTime(1000);
     await Promise.resolve();
@@ -47,7 +47,7 @@ describe('startDailyScheduler', () => {
   it('stops ticking once stop() is called', async () => {
     const runPipeline = jest.fn().mockResolvedValue(undefined);
 
-    const handle = startDailyScheduler(runPipeline, 1000);
+    const handle = startIntervalScheduler(runPipeline, 1000);
     await Promise.resolve();
     expect(runPipeline).toHaveBeenCalledTimes(1);
 

@@ -1,4 +1,4 @@
-export interface DailySchedulerHandle {
+export interface IntervalSchedulerHandle {
   stop: () => void;
 }
 
@@ -6,14 +6,15 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Thin setInterval wrapper: runs runPipeline immediately, then again every
- * intervalMs. A rejected run is logged (console.error) rather than left
- * uncaught or allowed to stop future ticks — a bad run today shouldn't
- * prevent tomorrow's from firing.
+ * intervalMs — used for both the daily current-cycle pipeline and backfill's
+ * own, less-frequent historical discovery (see main.ts). A rejected run is
+ * logged (console.error) rather than left uncaught or allowed to stop future
+ * ticks — a bad run today shouldn't prevent tomorrow's from firing.
  */
-export function startDailyScheduler(runPipeline: () => Promise<unknown>, intervalMs: number = ONE_DAY_MS): DailySchedulerHandle {
+export function startIntervalScheduler(runPipeline: () => Promise<unknown>, intervalMs: number = ONE_DAY_MS): IntervalSchedulerHandle {
   const tick = (): void => {
     runPipeline().catch((error: unknown) => {
-      console.error('startDailyScheduler: daily pipeline run failed', error);
+      console.error('startIntervalScheduler: scheduled run failed', error);
     });
   };
 
