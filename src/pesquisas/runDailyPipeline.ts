@@ -3,11 +3,11 @@ import type { LlmExtractor } from '../llm/llmExtractor';
 import type { ResultSourceAdapter } from '../resultSources/resultCandidate';
 import type { TseCatalogEntry } from '../tse/tseCatalogEntry';
 import { discoverAndMatchAllResults } from './discoverAndMatchAllResults';
+import type { ExtractionWriter } from './extractionWriter';
 import { errorMessage, isolatedStep } from './isolatedStep';
 import { partitionByCycle } from './partitionByCycle';
 import { processarPesquisa } from './processarPesquisa';
 import type { PendingPesquisa, PesquisasStore } from './pesquisasStore';
-import type { QuesitosStore } from './quesitosStore';
 import { registerNewPesquisas } from './registerNewPesquisas';
 
 // How many historical (non-current-cycle) pesquisas get an extraction
@@ -18,7 +18,7 @@ export const DEFAULT_BACKFILL_BATCH_SIZE = 20;
 
 export interface DailyPipelineDeps {
   pesquisasStore: PesquisasStore;
-  quesitosStore: QuesitosStore;
+  extractionWriter: ExtractionWriter;
   extractor: LlmExtractor;
   candidatoMatcher: CandidatoMatcher;
   adapters: readonly ResultSourceAdapter[];
@@ -91,7 +91,7 @@ export async function runDailyPipeline(deps: DailyPipelineDeps, after: Date, cyc
       await processarPesquisa(
         pesquisa.protocolo,
         deps.pesquisasStore,
-        deps.quesitosStore,
+        deps.extractionWriter,
         deps.extractor,
         deps.candidatoMatcher,
         deps.downloadPdf,

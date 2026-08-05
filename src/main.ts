@@ -7,6 +7,7 @@ import { OpenAiLlmExtractor } from './llm/openAiLlmExtractor';
 import type { PesquisasStore } from './pesquisas/pesquisasStore';
 import { runDailyPipeline, type DailyPipelineDeps } from './pesquisas/runDailyPipeline';
 import { runHistoricalBackfillDiscovery } from './pesquisas/runHistoricalBackfillDiscovery';
+import { TypeOrmExtractionWriter } from './pesquisas/typeOrmExtractionWriter';
 import { TypeOrmPesquisasStore } from './pesquisas/typeOrmPesquisasStore';
 import { TypeOrmQuesitosStore } from './pesquisas/typeOrmQuesitosStore';
 import { createAtlasIntelAdapter } from './resultSources/atlasintel/atlasIntelAdapter';
@@ -62,7 +63,7 @@ async function main(): Promise<void> {
 
   const pipelineDeps: DailyPipelineDeps = {
     pesquisasStore,
-    quesitosStore,
+    extractionWriter: new TypeOrmExtractionWriter(dataSource),
     extractor: new OpenAiLlmExtractor(),
     candidatoMatcher: new PgCandidatoMatcher(cuboDataSource),
     adapters: [createAtlasIntelAdapter(), createPoder360Adapter(), createParanaPesquisasAdapter(), createIpsosIpecAdapter()],

@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { runDailyPipeline, type DailyPipelineDeps } from '../../src/pesquisas/runDailyPipeline';
 import type { Pesquisa } from '../../src/pesquisas/pesquisa.entity';
 import type { PesquisasStore, PendingPesquisa } from '../../src/pesquisas/pesquisasStore';
-import type { QuesitosStore, QuesitoToInsert } from '../../src/pesquisas/quesitosStore';
+import type { ExtractionWriter } from '../../src/pesquisas/extractionWriter';
+import type { QuesitoToInsert } from '../../src/pesquisas/quesitosStore';
 import type { ExtractedQuesito, LlmExtractor } from '../../src/llm/llmExtractor';
 import type { CandidatoMatcher } from '../../src/candidatos/candidatoMatcher';
 import type { ResultSourceAdapter } from '../../src/resultSources/resultCandidate';
@@ -39,7 +40,6 @@ function pesquisa(overrides: Partial<Pesquisa> = {}): Pesquisa {
 interface FakeStore extends PesquisasStore {
   upserted: TseCatalogEntry[];
   matched: Array<[string, string, string]>;
-  markedExtracted: string[];
   markedFailed: Array<[string, string]>;
 }
 
@@ -50,12 +50,10 @@ function fakeStore(
 ): FakeStore {
   const upserted: TseCatalogEntry[] = [];
   const matched: Array<[string, string, string]> = [];
-  const markedExtracted: string[] = [];
   const markedFailed: Array<[string, string]> = [];
   return {
     upserted,
     matched,
-    markedExtracted,
     markedFailed,
     knownProtocolos: jest.fn().mockResolvedValue(new Set()),
     upsertRegistrations: jest.fn(async (entries) => {
@@ -66,9 +64,6 @@ function fakeStore(
       matched.push([protocolo, fonte, pdfUrl]);
     }),
     findByProtocolo: jest.fn(async (protocolo: string) => byProtocolo[protocolo] ?? null),
-    markExtracted: jest.fn(async (protocolo) => {
-      markedExtracted.push(protocolo);
-    }),
     findMany: jest.fn(),
     findRetryable: jest.fn().mockResolvedValue(retryable),
     markFailed: jest.fn(async (protocolo, reason) => {
@@ -80,18 +75,15 @@ function fakeStore(
   };
 }
 
-function fakeQuesitosStore(): QuesitosStore & { inserted: Array<{ pesquisaId: number; quesitos: readonly QuesitoToInsert[] }> } {
-  const inserted: Array<{ pesquisaId: number; quesitos: readonly QuesitoToInsert[] }> = [];
+function fakeExtractionWriter(): ExtractionWriter & {
+  saved: Array<{ pesquisaId: number; protocolo: string; quesitos: readonly QuesitoToInsert[] }>;
+} {
+  const saved: Array<{ pesquisaId: number; protocolo: string; quesitos: readonly QuesitoToInsert[] }> = [];
   return {
-    inserted,
-    insertMany: jest.fn(async (pesquisaId, quesitos) => {
-      inserted.push({ pesquisaId, quesitos });
+    saved,
+    saveExtraction: jest.fn(async (pesquisaRef, quesitos) => {
+      saved.push({ pesquisaId: pesquisaRef.id, protocolo: pesquisaRef.protocolo, quesitos });
     }),
-    findByPesquisaId: jest.fn().mockResolvedValue([]),
-    findUnresolvedCandidato: jest.fn().mockResolvedValue([]),
-    setCandidatoId: jest.fn(),
-    findNeedsReview: jest.fn().mockResolvedValue([]),
-    applyCorrection: jest.fn(),
   };
 }
 
@@ -113,7 +105,7 @@ const noOpAdapters: ResultSourceAdapter[] = [];
 function baseDeps(overrides: Partial<DailyPipelineDeps> = {}): DailyPipelineDeps {
   return {
     pesquisasStore: fakeStore([], {}),
-    quesitosStore: fakeQuesitosStore(),
+    extractionWriter: fakeExtractionWriter(),
     extractor: { extractQuesitos: jest.fn().mockResolvedValue([]) },
     candidatoMatcher: noOpCandidatoMatcher,
     adapters: noOpAdapters,
@@ -127,7 +119,7 @@ describe('runDailyPipeline', () => {
   it('registers new TSE catalog entries, matches results, and extracts every retryable pesquisa', async () => {
     const p1 = pesquisa({ id: 1, protocolo: 'BR086022026' });
     const store = fakeStore([{ id: 1, protocolo: 'BR086022026' }], { BR086022026: p1 });
-    const quesitosStore = fakeQuesitosStore();
+    const extractionWriter = fakeExtractionWriter();
     const extractor: LlmExtractor = { extractQuesitos: jest.fn().mockResolvedValue([extractedQuesito()]) };
     const catalogEntry: TseCatalogEntry = {
       protocolo: 'SP012342026',
@@ -145,7 +137,7 @@ describe('runDailyPipeline', () => {
     const result = await runDailyPipeline(
       baseDeps({
         pesquisasStore: store,
-        quesitosStore,
+        extractionWriter,
         extractor,
         fetchCatalog: jest.fn().mockResolvedValue([catalogEntry]),
       }),
@@ -154,8 +146,7 @@ describe('runDailyPipeline', () => {
     );
 
     expect(store.upserted.map((e) => e.protocolo)).toEqual(['SP012342026']);
-    expect(store.markedExtracted).toEqual(['BR086022026']);
-    expect(quesitosStore.inserted).toHaveLength(1);
+    expect(extractionWriter.saved).toEqual([{ pesquisaId: 1, protocolo: 'BR086022026', quesitos: expect.any(Array) }]);
     expect(result).toEqual({ registered: 1, matched: 0, extracted: ['BR086022026'], failed: [], errors: [] });
   });
 
@@ -170,7 +161,7 @@ describe('runDailyPipeline', () => {
       ],
       { BR086022026: ok, SP012342026: broken },
     );
-    const quesitosStore = fakeQuesitosStore();
+    const extractionWriter = fakeExtractionWriter();
     const extractor: LlmExtractor = {
       extractQuesitos: jest.fn(async (pdfBuffer: Buffer) => {
         if (pdfBuffer.equals(Buffer.from('broken-pdf'))) throw new Error('LLM extraction returned no text output');
@@ -180,12 +171,12 @@ describe('runDailyPipeline', () => {
     const downloadPdf = jest.fn(async (url: string) => (url.includes('broken') ? Buffer.from('broken-pdf') : FIXTURE_PDF));
 
     const result = await runDailyPipeline(
-      baseDeps({ pesquisasStore: store, quesitosStore, extractor, downloadPdf }),
+      baseDeps({ pesquisasStore: store, extractionWriter, extractor, downloadPdf }),
       AFTER,
       CYCLE_YEAR,
     );
 
-    expect(store.markedExtracted).toEqual(['BR086022026']);
+    expect(extractionWriter.saved.map((s) => s.protocolo)).toEqual(['BR086022026']);
     expect(store.markedFailed).toEqual([['SP012342026', 'LLM extraction returned no text output']]);
     expect(result.extracted).toEqual(['BR086022026']);
     expect(result.failed).toEqual([{ protocolo: 'SP012342026', reason: 'LLM extraction returned no text output' }]);
@@ -196,11 +187,12 @@ describe('runDailyPipeline', () => {
     // findRetryable only returns pending_extraction/failed pesquisas, so a
     // pending_result one simply never reaches this loop.
     const store = fakeStore([], {});
+    const extractionWriter = fakeExtractionWriter();
 
-    const result = await runDailyPipeline(baseDeps({ pesquisasStore: store }), AFTER, CYCLE_YEAR);
+    const result = await runDailyPipeline(baseDeps({ pesquisasStore: store, extractionWriter }), AFTER, CYCLE_YEAR);
 
     expect(store.markFailed).not.toHaveBeenCalled();
-    expect(store.markExtracted).not.toHaveBeenCalled();
+    expect(extractionWriter.saveExtraction).not.toHaveBeenCalled();
     expect(result.extracted).toEqual([]);
     expect(result.failed).toEqual([]);
   });

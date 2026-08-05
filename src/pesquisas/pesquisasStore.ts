@@ -28,7 +28,6 @@ export interface PesquisasStore {
   findPendingResult(): Promise<PendingPesquisa[]>;
   markMatched(protocolo: string, fonteResultado: FonteResultado, pdfUrl: string): Promise<void>;
   findByProtocolo(protocolo: string): Promise<Pesquisa | null>;
-  markExtracted(protocolo: string): Promise<void>;
   findMany(filters: PesquisaFilters): Promise<Pesquisa[]>;
   // pending_extraction (never attempted) and failed (attempted, didn't work
   // last time) — both are due for an extraction attempt on the daily run.

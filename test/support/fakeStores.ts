@@ -1,4 +1,5 @@
 import type { Queryable } from '../../src/db/queryable';
+import type { ExtractionWriter } from '../../src/pesquisas/extractionWriter';
 import type { PesquisasStore } from '../../src/pesquisas/pesquisasStore';
 import type { QuesitosStore } from '../../src/pesquisas/quesitosStore';
 
@@ -18,7 +19,6 @@ export function fakePesquisasStore(overrides: Partial<PesquisasStore> = {}): Pes
     findPendingResult: jest.fn(),
     markMatched: jest.fn(),
     findByProtocolo: jest.fn().mockResolvedValue(null),
-    markExtracted: jest.fn(),
     findMany: jest.fn().mockResolvedValue([]),
     findRetryable: jest.fn().mockResolvedValue([]),
     markFailed: jest.fn(),
@@ -30,12 +30,18 @@ export function fakePesquisasStore(overrides: Partial<PesquisasStore> = {}): Pes
 
 export function fakeQuesitosStore(overrides: Partial<QuesitosStore> = {}): QuesitosStore {
   return {
-    insertMany: jest.fn(),
     findByPesquisaId: jest.fn().mockResolvedValue([]),
     findUnresolvedCandidato: jest.fn().mockResolvedValue([]),
     setCandidatoId: jest.fn().mockResolvedValue(true),
     findNeedsReview: jest.fn().mockResolvedValue([]),
     applyCorrection: jest.fn().mockResolvedValue(true),
+    ...overrides,
+  };
+}
+
+export function fakeExtractionWriter(overrides: Partial<ExtractionWriter> = {}): ExtractionWriter {
+  return {
+    saveExtraction: jest.fn(),
     ...overrides,
   };
 }

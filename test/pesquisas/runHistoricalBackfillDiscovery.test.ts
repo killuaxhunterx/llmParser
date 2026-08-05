@@ -28,7 +28,6 @@ function fakeStore(known: string[]): PesquisasStore & { upserted: TseCatalogEntr
     findPendingResult: jest.fn(),
     markMatched: jest.fn(),
     findByProtocolo: jest.fn(),
-    markExtracted: jest.fn(),
     findMany: jest.fn(),
     findRetryable: jest.fn(),
     markFailed: jest.fn(),

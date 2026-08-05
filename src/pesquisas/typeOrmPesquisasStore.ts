@@ -44,10 +44,6 @@ export class TypeOrmPesquisasStore implements PesquisasStore {
     return this.repo.findOne({ where: { protocolo } });
   }
 
-  async markExtracted(protocolo: string): Promise<void> {
-    await this.repo.update({ protocolo }, { status: 'extracted' });
-  }
-
   async findRetryable(): Promise<PendingPesquisa[]> {
     return this.repo.find({
       where: [{ status: 'pending_extraction' }, { status: 'failed' }],

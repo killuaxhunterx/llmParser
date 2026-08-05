@@ -14,7 +14,6 @@ function fakeStore(pending: PendingPesquisa[]): PesquisasStore & { matched: Arra
       matched.push([protocolo, fonte, pdfUrl]);
     }),
     findByProtocolo: jest.fn(),
-    markExtracted: jest.fn(),
     findMany: jest.fn(),
     findRetryable: jest.fn(),
     markFailed: jest.fn(),

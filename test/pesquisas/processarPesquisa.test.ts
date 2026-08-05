@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { processarPesquisa } from '../../src/pesquisas/processarPesquisa';
 import type { Pesquisa } from '../../src/pesquisas/pesquisa.entity';
 import type { PesquisasStore } from '../../src/pesquisas/pesquisasStore';
-import type { QuesitosStore, QuesitoToInsert } from '../../src/pesquisas/quesitosStore';
+import type { ExtractionWriter } from '../../src/pesquisas/extractionWriter';
+import type { QuesitoToInsert } from '../../src/pesquisas/quesitosStore';
 import type { ExtractedQuesito, LlmExtractor } from '../../src/llm/llmExtractor';
 import type { CandidatoMatcher } from '../../src/candidatos/candidatoMatcher';
 
@@ -30,18 +31,13 @@ function pesquisa(overrides: Partial<Pesquisa> = {}): Pesquisa {
   };
 }
 
-function fakeStore(found: Pesquisa | null): PesquisasStore & { markedExtracted: string[] } {
-  const markedExtracted: string[] = [];
+function fakeStore(found: Pesquisa | null): PesquisasStore {
   return {
-    markedExtracted,
     knownProtocolos: jest.fn(),
     upsertRegistrations: jest.fn(),
     findPendingResult: jest.fn(),
     markMatched: jest.fn(),
     findByProtocolo: jest.fn().mockResolvedValue(found),
-    markExtracted: jest.fn(async (protocolo) => {
-      markedExtracted.push(protocolo);
-    }),
     findMany: jest.fn(),
     findRetryable: jest.fn(),
     markFailed: jest.fn(),
@@ -50,18 +46,20 @@ function fakeStore(found: Pesquisa | null): PesquisasStore & { markedExtracted: 
   };
 }
 
-function fakeQuesitosStore(): QuesitosStore & { inserted: Array<{ pesquisaId: number; quesitos: readonly QuesitoToInsert[] }> } {
-  const inserted: Array<{ pesquisaId: number; quesitos: readonly QuesitoToInsert[] }> = [];
+// Models the real TypeOrmExtractionWriter's all-or-nothing transaction: a
+// call either lands fully in `saved`, or (when told to fail) lands nowhere —
+// there's no way for this fake to record a partial write, matching what the
+// real DB transaction guarantees.
+function fakeExtractionWriter(
+  behavior: { failWith?: Error } = {},
+): ExtractionWriter & { saved: Array<{ pesquisaId: number; protocolo: string; quesitos: readonly QuesitoToInsert[] }> } {
+  const saved: Array<{ pesquisaId: number; protocolo: string; quesitos: readonly QuesitoToInsert[] }> = [];
   return {
-    inserted,
-    insertMany: jest.fn(async (pesquisaId, quesitos) => {
-      inserted.push({ pesquisaId, quesitos });
+    saved,
+    saveExtraction: jest.fn(async (pesquisaRef, quesitos) => {
+      if (behavior.failWith) throw behavior.failWith;
+      saved.push({ pesquisaId: pesquisaRef.id, protocolo: pesquisaRef.protocolo, quesitos });
     }),
-    findByPesquisaId: jest.fn().mockResolvedValue([]),
-    findUnresolvedCandidato: jest.fn().mockResolvedValue([]),
-    setCandidatoId: jest.fn(),
-    findNeedsReview: jest.fn().mockResolvedValue([]),
-    applyCorrection: jest.fn(),
   };
 }
 
@@ -127,34 +125,34 @@ function insertedQuesito(overrides: Partial<QuesitoToInsert> = {}): QuesitoToIns
 const FIXTURE_PDF = readFileSync(join(__dirname, '../fixtures/pesquisa-estimulada.pdf'));
 
 describe('processarPesquisa', () => {
-  it('fetches the matched PDF, persists the extracted quesitos, and marks the pesquisa extracted', async () => {
+  it('fetches the matched PDF and atomically saves the extracted quesitos with the pesquisa marked extracted', async () => {
     const store = fakeStore(pesquisa());
-    const quesitosStore = fakeQuesitosStore();
+    const extractionWriter = fakeExtractionWriter();
     const extractor = fakeExtractor([
       extractedQuesito({ candidatoNomeExtraido: 'Fulano', partido: 'PT', percentual: 42.5, confidenceScore: 0.95 }),
       extractedQuesito({ candidatoNomeExtraido: 'Ciclano', partido: null, percentual: 31.2, confidenceScore: 0.88 }),
     ]);
     const downloadPdf = jest.fn().mockResolvedValue(FIXTURE_PDF);
 
-    await processarPesquisa('BR-08602/2026', store, quesitosStore, extractor, fakeCandidatoMatcher(), downloadPdf);
+    await processarPesquisa('BR-08602/2026', store, extractionWriter, extractor, fakeCandidatoMatcher(), downloadPdf);
 
     expect(downloadPdf).toHaveBeenCalledWith('https://static.poder360.com.br/x.pdf');
     expect(extractor.extractQuesitos).toHaveBeenCalledWith(FIXTURE_PDF);
-    expect(quesitosStore.inserted).toEqual([
+    expect(extractionWriter.saved).toEqual([
       {
         pesquisaId: 7,
+        protocolo: 'BR086022026',
         quesitos: [
           insertedQuesito({ candidatoNomeExtraido: 'Fulano', partido: 'PT', percentual: 42.5, confidenceScore: 0.95 }),
           insertedQuesito({ candidatoNomeExtraido: 'Ciclano', partido: null, percentual: 31.2, confidenceScore: 0.88 }),
         ],
       },
     ]);
-    expect(store.markedExtracted).toEqual(['BR-08602/2026']);
   });
 
   it('tags espontânea, rejeição, and 2º turno cenário quesitos with their tipo, recording the 2º turno pairing', async () => {
     const store = fakeStore(pesquisa());
-    const quesitosStore = fakeQuesitosStore();
+    const extractionWriter = fakeExtractionWriter();
     const extractor = fakeExtractor([
       extractedQuesito({ tipo: 'espontanea', percentual: 20.1, confidenceScore: 0.8 }),
       extractedQuesito({ tipo: 'rejeicao', percentual: 35.0, confidenceScore: 0.9 }),
@@ -175,9 +173,9 @@ describe('processarPesquisa', () => {
     ]);
     const downloadPdf = jest.fn().mockResolvedValue(FIXTURE_PDF);
 
-    await processarPesquisa('BR-08602/2026', store, quesitosStore, extractor, fakeCandidatoMatcher(), downloadPdf);
+    await processarPesquisa('BR-08602/2026', store, extractionWriter, extractor, fakeCandidatoMatcher(), downloadPdf);
 
-    expect(quesitosStore.inserted[0].quesitos).toEqual([
+    expect(extractionWriter.saved[0].quesitos).toEqual([
       insertedQuesito({ tipo: 'espontanea', percentual: 20.1, confidenceScore: 0.8 }),
       insertedQuesito({ tipo: 'rejeicao', percentual: 35.0, confidenceScore: 0.9 }),
       insertedQuesito({
@@ -199,7 +197,7 @@ describe('processarPesquisa', () => {
 
   it('sets candidatoId when the extracted candidato resolves against the registry, and leaves it null otherwise', async () => {
     const store = fakeStore(pesquisa());
-    const quesitosStore = fakeQuesitosStore();
+    const extractionWriter = fakeExtractionWriter();
     const extractor = fakeExtractor([
       extractedQuesito({ candidatoNomeExtraido: 'Fulano', percentual: 42.5 }),
       extractedQuesito({ candidatoNomeExtraido: 'Zero Conhecido', percentual: 5.0 }),
@@ -209,7 +207,7 @@ describe('processarPesquisa', () => {
     ]);
     const downloadPdf = jest.fn().mockResolvedValue(FIXTURE_PDF);
 
-    await processarPesquisa('BR-08602/2026', store, quesitosStore, extractor, candidatoMatcher, downloadPdf);
+    await processarPesquisa('BR-08602/2026', store, extractionWriter, extractor, candidatoMatcher, downloadPdf);
 
     expect(candidatoMatcher.findMatch).toHaveBeenCalledWith('Fulano', { cargo: 'Presidente', uf: 'BR', ano: 2026 });
     expect(candidatoMatcher.findMatch).toHaveBeenCalledWith('Zero Conhecido', {
@@ -217,7 +215,7 @@ describe('processarPesquisa', () => {
       uf: 'BR',
       ano: 2026,
     });
-    expect(quesitosStore.inserted[0].quesitos).toEqual([
+    expect(extractionWriter.saved[0].quesitos).toEqual([
       insertedQuesito({ candidatoNomeExtraido: 'Fulano', percentual: 42.5, candidatoId: 42 }),
       insertedQuesito({ candidatoNomeExtraido: 'Zero Conhecido', percentual: 5.0, candidatoId: null }),
     ]);
@@ -225,16 +223,16 @@ describe('processarPesquisa', () => {
 
   it('marks a quesito auto_published when its confidence is at or above the threshold, and needs_review when below it', async () => {
     const store = fakeStore(pesquisa());
-    const quesitosStore = fakeQuesitosStore();
+    const extractionWriter = fakeExtractionWriter();
     const extractor = fakeExtractor([
       extractedQuesito({ candidatoNomeExtraido: 'Fulano', percentual: 42.5, confidenceScore: 0.7 }),
       extractedQuesito({ candidatoNomeExtraido: 'Ciclano', percentual: 31.2, confidenceScore: 0.69 }),
     ]);
     const downloadPdf = jest.fn().mockResolvedValue(FIXTURE_PDF);
 
-    await processarPesquisa('BR-08602/2026', store, quesitosStore, extractor, fakeCandidatoMatcher(), downloadPdf);
+    await processarPesquisa('BR-08602/2026', store, extractionWriter, extractor, fakeCandidatoMatcher(), downloadPdf);
 
-    expect(quesitosStore.inserted[0].quesitos).toEqual([
+    expect(extractionWriter.saved[0].quesitos).toEqual([
       insertedQuesito({ candidatoNomeExtraido: 'Fulano', percentual: 42.5, confidenceScore: 0.7, reviewStatus: 'auto_published' }),
       insertedQuesito({ candidatoNomeExtraido: 'Ciclano', percentual: 31.2, confidenceScore: 0.69, reviewStatus: 'needs_review' }),
     ]);
@@ -242,21 +240,45 @@ describe('processarPesquisa', () => {
 
   it('throws when no pesquisa is registered for the protocolo', async () => {
     const store = fakeStore(null);
-    const quesitosStore = fakeQuesitosStore();
+    const extractionWriter = fakeExtractionWriter();
     const extractor = fakeExtractor([]);
 
     await expect(
-      processarPesquisa('BR-00000/2026', store, quesitosStore, extractor, fakeCandidatoMatcher()),
+      processarPesquisa('BR-00000/2026', store, extractionWriter, extractor, fakeCandidatoMatcher()),
     ).rejects.toThrow(/No pesquisa registered/);
   });
 
   it('throws when the pesquisa has no matched result PDF yet', async () => {
     const store = fakeStore(pesquisa({ resultPdfUrl: null, status: 'pending_result' }));
-    const quesitosStore = fakeQuesitosStore();
+    const extractionWriter = fakeExtractionWriter();
     const extractor = fakeExtractor([]);
 
     await expect(
-      processarPesquisa('BR-08602/2026', store, quesitosStore, extractor, fakeCandidatoMatcher()),
+      processarPesquisa('BR-08602/2026', store, extractionWriter, extractor, fakeCandidatoMatcher()),
     ).rejects.toThrow(/no matched result PDF/);
+  });
+
+  it('leaves no trace when the atomic save fails, so a retry produces exactly one clean save with no duplicates', async () => {
+    const store = fakeStore(pesquisa());
+    const extractionWriter = fakeExtractionWriter({ failWith: new Error('connection reset') });
+    const extractor = fakeExtractor([extractedQuesito()]);
+    const downloadPdf = jest.fn().mockResolvedValue(FIXTURE_PDF);
+
+    await expect(
+      processarPesquisa('BR-08602/2026', store, extractionWriter, extractor, fakeCandidatoMatcher(), downloadPdf),
+    ).rejects.toThrow('connection reset');
+    expect(extractionWriter.saved).toEqual([]);
+
+    // Retry: the writer now succeeds, and processarPesquisa re-derives the
+    // full quesitos set from scratch — there's no partial state from the
+    // failed attempt to accumulate onto, so the retry results in exactly one
+    // saved batch, not two.
+    extractionWriter.saveExtraction = jest.fn(async (pesquisaRef, quesitos) => {
+      extractionWriter.saved.push({ pesquisaId: pesquisaRef.id, protocolo: pesquisaRef.protocolo, quesitos });
+    });
+    await processarPesquisa('BR-08602/2026', store, extractionWriter, extractor, fakeCandidatoMatcher(), downloadPdf);
+
+    expect(extractionWriter.saved).toHaveLength(1);
+    expect(extractionWriter.saved[0].quesitos).toEqual([insertedQuesito()]);
   });
 });

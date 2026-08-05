@@ -1,9 +1,9 @@
 import type { CandidatoMatcher } from '../candidatos/candidatoMatcher';
 import type { LlmExtractor } from '../llm/llmExtractor';
 import { anoFromProtocolo } from './anoFromProtocolo';
+import type { ExtractionWriter } from './extractionWriter';
 import { fetchPdf } from './fetchPdf';
 import type { PesquisasStore } from './pesquisasStore';
-import type { QuesitosStore } from './quesitosStore';
 import { reviewStatusForConfidence } from './quesitoReviewGate';
 
 /**
@@ -12,14 +12,16 @@ import { reviewStatusForConfidence } from './quesitoReviewGate';
  * discoverAndMatchResults), fetches the PDF, extracts every quesito present
  * (estimulada, espontânea, rejeição, 2º turno cenário) via the LLM, matches
  * each quesito's candidato against cubo_fato_candidato (leaving candidatoId
- * null when unresolved), persists them tagged with their tipo and gated into
- * auto_published or needs_review by extraction confidence (see
- * reviewStatusForConfidence), and marks the pesquisa extracted.
+ * null when unresolved), and atomically persists them tagged with their tipo
+ * and gated into auto_published or needs_review by extraction confidence
+ * (see reviewStatusForConfidence) together with marking the pesquisa
+ * extracted (see ExtractionWriter — the two writes can never land
+ * separately, so a retry after a partial failure never duplicates quesitos).
  */
 export async function processarPesquisa(
   protocolo: string,
   store: PesquisasStore,
-  quesitosStore: QuesitosStore,
+  extractionWriter: ExtractionWriter,
   extractor: LlmExtractor,
   candidatoMatcher: CandidatoMatcher,
   downloadPdf: (url: string) => Promise<Buffer> = fetchPdf,
@@ -53,6 +55,5 @@ export async function processarPesquisa(
     }),
   );
 
-  await quesitosStore.insertMany(pesquisa.id, quesitos);
-  await store.markExtracted(protocolo);
+  await extractionWriter.saveExtraction(pesquisa, quesitos);
 }
