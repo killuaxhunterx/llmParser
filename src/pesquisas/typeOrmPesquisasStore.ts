@@ -4,6 +4,21 @@ import { Pesquisa, type FonteResultado } from './pesquisa.entity';
 import { Quesito } from './quesito.entity';
 import type { PendingPesquisa, PesquisaFilters, PesquisasStore } from './pesquisasStore';
 
+// Each Pesquisa row binds ~13 columns; Postgres's wire protocol caps a single
+// statement at 65535 bound parameters, and large-batch upserts (e.g.
+// backfill registering years of TSE history in one run) blow well past that
+// long before actually reaching it — see the parent PRD's historical
+// backfill work. Chunking keeps every upsert comfortably inside the limit.
+const UPSERT_CHUNK_SIZE = 500;
+
+function chunk<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
 export class TypeOrmPesquisasStore implements PesquisasStore {
   constructor(private readonly dataSource: DataSource) {}
 
@@ -26,7 +41,9 @@ export class TypeOrmPesquisasStore implements PesquisasStore {
         resultPdfUrl: null,
       }),
     );
-    await this.repo.upsert(rows, ['protocolo']);
+    for (const batch of chunk(rows, UPSERT_CHUNK_SIZE)) {
+      await this.repo.upsert(batch, ['protocolo']);
+    }
   }
 
   async findPendingResult(): Promise<PendingPesquisa[]> {

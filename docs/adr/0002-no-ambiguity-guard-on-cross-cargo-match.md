@@ -1,0 +1,5 @@
+# Don't add a cross-cargo ambiguity guard to candidato matching (yet)
+
+Broadening `PgCandidatoMatcher` to match `ds_cargo = ANY(cargos)` (see [ADR-0001](./0001-multi-cargo-candidato-matching-by-any.md)) searches across every cargo a pesquisa covers at once — up to 4-5 races in one query — which raises the odds, versus the old single-cargo query, that two different real candidatos in different races share a similar `nome_urna` and land close together in similarity. `pickBestCandidatoMatch` still just takes the top result above the 0.5 threshold with no check against a close second place, so a collision could silently attach a quesito to the wrong person.
+
+We're shipping without a guard: a wrong-cargo false match is no worse than the guaranteed non-match this fix replaces, we have no real evidence yet of how often such collisions actually occur, and `confidenceScore`-driven review (`reviewStatusForConfidence`) already exists as a safety net for uncertain matches. Revisit `pickBestCandidatoMatch` with a data-driven similarity-delta threshold if real collisions turn up.

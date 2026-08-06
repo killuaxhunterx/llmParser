@@ -27,7 +27,20 @@ export class Quesito {
   @Column({ type: 'numeric', precision: 5, scale: 2 })
   percentual!: number;
 
-  @Column({ name: 'candidato_id', type: 'int', nullable: true })
+  // bigint, not int: real candidato_id values (know-hyper-cube's
+  // sq_candidato) run up to 12 digits, well past int4's ~2.1 billion ceiling.
+  // pg/TypeORM return bigint columns as strings by default to avoid silent
+  // precision loss, so a transformer restores the number contract on read —
+  // safe here since these values stay well under Number.MAX_SAFE_INTEGER.
+  @Column({
+    name: 'candidato_id',
+    type: 'bigint',
+    nullable: true,
+    transformer: {
+      to: (value: number | null) => value,
+      from: (value: string | null) => (value === null ? null : Number(value)),
+    },
+  })
   candidatoId!: number | null;
 
   @Column({ name: 'confidence_score', type: 'numeric', precision: 4, scale: 3, nullable: true })
