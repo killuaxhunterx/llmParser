@@ -87,9 +87,9 @@ interface SeededCandidato {
  */
 function seededCandidatoMatcher(seed: readonly SeededCandidato[]): CandidatoMatcher {
   return {
-    findMatch: jest.fn(async (nomeExtraido: string, scope: { cargo: string; uf: string; ano: number }) => {
+    findMatch: jest.fn(async (nomeExtraido: string, scope: { cargos: string[]; uf: string; ano: number }) => {
       const found = seed.find(
-        (c) => c.nome === nomeExtraido && c.cargo === scope.cargo && c.uf === scope.uf && c.ano === scope.ano,
+        (c) => c.nome === nomeExtraido && scope.cargos.includes(c.cargo) && c.uf === scope.uf && c.ano === scope.ano,
       );
       return found ? { candidatoId: found.candidatoId, confidence: 0.9 } : null;
     }),
@@ -209,15 +209,36 @@ describe('processarPesquisa', () => {
 
     await processarPesquisa('BR-08602/2026', store, extractionWriter, extractor, candidatoMatcher, downloadPdf);
 
-    expect(candidatoMatcher.findMatch).toHaveBeenCalledWith('Fulano', { cargo: 'Presidente', uf: 'BR', ano: 2026 });
+    expect(candidatoMatcher.findMatch).toHaveBeenCalledWith('Fulano', { cargos: ['Presidente'], uf: 'BR', ano: 2026 });
     expect(candidatoMatcher.findMatch).toHaveBeenCalledWith('Zero Conhecido', {
-      cargo: 'Presidente',
+      cargos: ['Presidente'],
       uf: 'BR',
       ano: 2026,
     });
     expect(extractionWriter.saved[0].quesitos).toEqual([
       insertedQuesito({ candidatoNomeExtraido: 'Fulano', percentual: 42.5, candidatoId: 42 }),
       insertedQuesito({ candidatoNomeExtraido: 'Zero Conhecido', percentual: 5.0, candidatoId: null }),
+    ]);
+  });
+
+  it('resolves a candidato against any of a joint-race pesquisa\'s comma-joined cargos', async () => {
+    const store = fakeStore(pesquisa({ cargo: 'Governador, Senador' }));
+    const extractionWriter = fakeExtractionWriter();
+    const extractor = fakeExtractor([extractedQuesito({ candidatoNomeExtraido: 'Fulano', percentual: 42.5 })]);
+    const candidatoMatcher = seededCandidatoMatcher([
+      { candidatoId: 42, nome: 'Fulano', cargo: 'Senador', uf: 'BR', ano: 2026 },
+    ]);
+    const downloadPdf = jest.fn().mockResolvedValue(FIXTURE_PDF);
+
+    await processarPesquisa('BR-08602/2026', store, extractionWriter, extractor, candidatoMatcher, downloadPdf);
+
+    expect(candidatoMatcher.findMatch).toHaveBeenCalledWith('Fulano', {
+      cargos: ['Governador', 'Senador'],
+      uf: 'BR',
+      ano: 2026,
+    });
+    expect(extractionWriter.saved[0].quesitos).toEqual([
+      insertedQuesito({ candidatoNomeExtraido: 'Fulano', percentual: 42.5, candidatoId: 42 }),
     ]);
   });
 

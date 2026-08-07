@@ -5,6 +5,7 @@ import type { ExtractionWriter } from './extractionWriter';
 import { fetchPdf } from './fetchPdf';
 import type { PesquisasStore } from './pesquisasStore';
 import { reviewStatusForConfidence } from './quesitoReviewGate';
+import { splitCargos } from './splitCargos';
 
 /**
  * The primary extraction orchestration seam. Given a pesquisa whose
@@ -38,7 +39,7 @@ export async function processarPesquisa(
   const extracted = await extractor.extractQuesitos(pdf);
   const ano = anoFromProtocolo(pesquisa.protocolo);
 
-  const scope = { cargo: pesquisa.cargo, uf: pesquisa.uf, ano };
+  const scope = { cargos: splitCargos(pesquisa.cargo), uf: pesquisa.uf, ano };
   const quesitos = await Promise.all(
     extracted.map(async (quesito) => {
       const match = await candidatoMatcher.findMatch(quesito.candidatoNomeExtraido, scope);

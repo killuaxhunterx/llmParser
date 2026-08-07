@@ -93,7 +93,13 @@ export class TypeOrmPesquisasStore implements PesquisasStore {
       );
     }
     if (filters.cargo !== undefined) {
-      qb.andWhere('pesquisa.cargo = :cargo', { cargo: filters.cargo });
+      // pesquisa.cargo can hold multiple comma-joined cargos for a joint
+      // race (e.g. "Governador, Senador") — see ADR-0001. Match membership
+      // in that list, not string equality, so ?cargo=Senador finds it too.
+      qb.andWhere(
+        `:cargo = ANY (SELECT trim(c) FROM unnest(string_to_array(pesquisa.cargo, ',')) AS c)`,
+        { cargo: filters.cargo },
+      );
     }
     if (filters.uf !== undefined) {
       qb.andWhere('pesquisa.uf = :uf', { uf: filters.uf });

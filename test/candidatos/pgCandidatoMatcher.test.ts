@@ -11,7 +11,7 @@ describe('PgCandidatoMatcher', () => {
     ]);
     const matcher = new PgCandidatoMatcher(fakeDb(query));
 
-    const match = await matcher.findMatch('Fulano de Tal', { cargo: 'Presidente', uf: 'BR', ano: 2026 });
+    const match = await matcher.findMatch('Fulano de Tal', { cargos: ['Presidente'], uf: 'BR', ano: 2026 });
 
     expect(match).toEqual({ candidatoId: 280001734029, confidence: 0.82 });
     const [sql, params] = query.mock.calls[0];
@@ -22,14 +22,25 @@ describe('PgCandidatoMatcher', () => {
     expect(sql).toEqual(expect.stringContaining('nm_urna_candidato'));
     expect(sql).toEqual(expect.stringContaining('ds_cargo'));
     expect(sql).toEqual(expect.stringContaining('sg_uf'));
-    expect(params).toEqual(['Fulano de Tal', 'Presidente', 'BR', 2026]);
+    expect(params).toEqual(['Fulano de Tal', ['Presidente'], 'BR', 2026]);
+  });
+
+  it('matches against any of a joint-race pesquisa\'s cargos, not just one', async () => {
+    const query = jest.fn().mockResolvedValue([{ candidatoId: '70000627458', nome: 'Fulano de Tal', similarity: 0.9 }]);
+    const matcher = new PgCandidatoMatcher(fakeDb(query));
+
+    await matcher.findMatch('Fulano de Tal', { cargos: ['Governador', 'Senador'], uf: 'AC', ano: 2026 });
+
+    const [sql, params] = query.mock.calls[0];
+    expect(sql).toEqual(expect.stringContaining('ANY'));
+    expect(params).toEqual(['Fulano de Tal', ['Governador', 'Senador'], 'AC', 2026]);
   });
 
   it('returns null when the query finds no candidates', async () => {
     const query = jest.fn().mockResolvedValue([]);
     const matcher = new PgCandidatoMatcher(fakeDb(query));
 
-    const match = await matcher.findMatch('Ninguém Conhecido', { cargo: 'Presidente', uf: 'BR', ano: 2026 });
+    const match = await matcher.findMatch('Ninguém Conhecido', { cargos: ['Presidente'], uf: 'BR', ano: 2026 });
 
     expect(match).toBeNull();
   });
@@ -38,7 +49,7 @@ describe('PgCandidatoMatcher', () => {
     const query = jest.fn().mockResolvedValue([{ candidatoId: '70000627458', nome: 'Fulano de Tal', similarity: 0.2 }]);
     const matcher = new PgCandidatoMatcher(fakeDb(query));
 
-    const match = await matcher.findMatch('Fulano de Tal', { cargo: 'Presidente', uf: 'BR', ano: 2026 });
+    const match = await matcher.findMatch('Fulano de Tal', { cargos: ['Presidente'], uf: 'BR', ano: 2026 });
 
     expect(match).toBeNull();
   });

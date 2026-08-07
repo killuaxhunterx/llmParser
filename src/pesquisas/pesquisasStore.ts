@@ -10,6 +10,9 @@ export interface PendingPesquisa {
 // dataInicioCampo (the poll's field-work start date) inclusively —
 // pesquisas with no dataInicioCampo recorded never match a from/to filter.
 export interface PesquisaFilters {
+  // Matches pesquisas covering this cargo — including joint-race pesquisas
+  // whose stored cargo is a comma-joined list (e.g. "Governador, Senador"
+  // matches a cargo filter of "Senador"), not string equality. See ADR-0001.
   cargo?: string;
   uf?: string;
   from?: string;

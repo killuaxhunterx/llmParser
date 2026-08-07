@@ -4,6 +4,8 @@
 
 This is deliberately scoped to the match path only: `pesquisas.cargo` itself is untouched (no migration, no ingestion changes), and the `GET /pesquisas?cargo=` filter's own single-string-equality assumption is a separate, not-yet-reported issue left alone here.
 
+**Update**: the matcher-side fix described above was written down here but not actually implemented until [issue #21](https://github.com/killuaxhunterx/llmParser/issues/21), which also extended the same comma-joined-membership approach to the `GET /pesquisas?cargo=` filter — closing the gap this ADR explicitly left open, using the same non-normalizing strategy (`pesquisas.cargo` still untouched).
+
 ## Considered Options
 
 - Tag each extracted quesito with its own cargo via an LLM schema change, then reconcile against the pesquisa's cargo list before scoping the match. Rejected: bigger change (prompt + schema + extraction pipeline), and depends on the LLM reliably inferring a per-quesito cargo the source PDF may not even state explicitly.

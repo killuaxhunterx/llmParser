@@ -1,11 +1,14 @@
 import type { CandidatoMatch } from './candidatoMatch';
 
-// The race a candidato is being matched within — cargo, uf, and ano always
-// travel together to scope a cubo_fato_candidato lookup, so they're bundled
-// rather than passed as three positional params (which invites a cargo/uf
-// transposition).
+// The race(s) a candidato is being matched within — cargos, uf, and ano
+// always travel together to scope a cubo_fato_candidato lookup, so they're
+// bundled rather than passed as positional params (which invites a
+// cargo/uf transposition). cargos is an array because a single pesquisa can
+// cover a joint race (e.g. "Governador, Senador") — see ADR-0001. A real
+// candidato only ever runs for one cargo per uf/ano, so matching against any
+// of the pesquisa's cargos still resolves unambiguously in the common case.
 export interface CandidatoMatchScope {
-  cargo: string;
+  cargos: string[];
   uf: string;
   ano: number;
 }
