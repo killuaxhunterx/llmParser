@@ -147,6 +147,25 @@ describe('parseTseCatalog', () => {
     expect(entry?.dataFimCampo).toBeNull();
   });
 
+  it('parses DD/MM/YYYY dates and a DS_CARGOS (plural) column, matching the 2016/2018 TSE format', () => {
+    const legacyHeader =
+      'NR_PROTOCOLO_REGISTRO;SG_UF;SG_UE;DS_CARGOS;NM_EMPRESA;NM_EMPRESA_FANTASIA;DT_INICIO_PESQUISA;DT_FIM_PESQUISA;DT_REGISTRO';
+    const main = [
+      legacyHeader,
+      'AC019432016;AC;AC;"Prefeito";"DATA CONTROL INSTITUTO DE PESQUISA";"";28/09/2016;28/09/2016;24/09/2016',
+    ].join('\n');
+
+    const [entry] = parseTseCatalog(main, `${CONTRATANTE_HEADER}\n`, `${PAGANTE_HEADER}\n`);
+
+    expect(entry).toMatchObject({
+      protocolo: 'AC019432016',
+      cargo: 'Prefeito',
+      dataInicioCampo: '2016-09-28',
+      dataFimCampo: '2016-09-28',
+      dataRegistro: '2016-09-24',
+    });
+  });
+
   it('collapses duplicate protocolo rows in the main CSV to a single entry', () => {
     const main = [
       MAIN_HEADER,
