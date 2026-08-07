@@ -1,5 +1,6 @@
 import OpenAI from 'openai';
 import type { ExtractedQuesito, LlmExtractor } from './llmExtractor';
+import { reducePdfToRelevantPages } from './reducePdfToRelevantPages';
 
 const EXTRACTION_PROMPT =
   'Você recebe o PDF de resultado de uma pesquisa eleitoral brasileira. ' +
@@ -59,6 +60,7 @@ export class OpenAiLlmExtractor implements LlmExtractor {
   ) {}
 
   async extractQuesitos(pdf: Buffer): Promise<ExtractedQuesito[]> {
+    const reducedPdf = await reducePdfToRelevantPages(pdf);
     const response = await this.client.responses.create({
       model: this.model,
       input: [
@@ -69,7 +71,7 @@ export class OpenAiLlmExtractor implements LlmExtractor {
             {
               type: 'input_file',
               filename: 'pesquisa.pdf',
-              file_data: `data:application/pdf;base64,${pdf.toString('base64')}`,
+              file_data: `data:application/pdf;base64,${reducedPdf.toString('base64')}`,
             },
           ],
         },
