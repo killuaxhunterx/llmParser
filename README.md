@@ -1,93 +1,93 @@
 # llmParser
 
-Discovers pesquisas eleitorais registered with the TSE, extracts their voting-intention numbers from result PDFs via LLM, matches each candidato against know-hyper-cube's official registry, and exposes the result to co-politics2 over an HTTP API.
+Descobre pesquisas eleitorais registradas no TSE, extrai os números de intenção de voto a partir dos PDFs de resultado via LLM, faz o match de cada candidato contra o cadastro oficial do know-hyper-cube, e expõe o resultado para o co-politics2 via uma API HTTP.
 
-Domain vocabulary (Pesquisa, Cargo, Quesito, Candidato, CandidatoMatch) is defined in [CONTEXT.md](CONTEXT.md) — read that first if a term below is unfamiliar. Architectural decisions live under [docs/adr/](docs/adr/).
+O vocabulário de domínio (Pesquisa, Cargo, Quesito, Candidato, CandidatoMatch) está definido em [CONTEXT.md](CONTEXT.md) — leia primeiro se algum termo abaixo não for familiar. Decisões arquiteturais ficam em [docs/adr/](docs/adr/).
 
-## How it works
+## Como funciona
 
-A scheduler (`src/scheduler.ts`) drives two recurring jobs, both started from `src/main.ts`:
+Um scheduler (`src/scheduler.ts`) conduz dois jobs recorrentes, ambos iniciados a partir de `src/main.ts`:
 
-1. **Daily pipeline** (`runDailyPipeline`, every 24h) — for the current election cycle:
-   - Discovers newly TSE-registered pesquisas and registers them (`pending_result`).
-   - Polls each result-source adapter (see below) for published results and matches them to a registered pesquisa (`pending_extraction`).
-   - Extracts every pesquisa due for extraction: downloads its result PDF, filters it down to the relevant pages, runs it through an LLM (`OpenAiLlmExtractor`) to pull out quesitos, and matches each extracted candidato name against know-hyper-cube's registry (`extracted`, or `failed` with a reason if any step errors).
-   - Also retries previously `failed` pesquisas, and gives a limited slice of the historical backfill backlog a turn once the current cycle's own work is done (see `DEFAULT_BACKFILL_BATCH_SIZE`).
-2. **Historical backfill discovery** (`runHistoricalBackfillDiscovery`, weekly) — registers pesquisas from older election cycles, which change far less often than the current one.
+1. **Pipeline diário** (`runDailyPipeline`, a cada 24h) — para o ciclo eleitoral atual:
+   - Descobre pesquisas recém-registradas no TSE e as registra (`pending_result`).
+   - Consulta cada adapter de fonte de resultado (veja abaixo) por resultados publicados e os associa a uma pesquisa registrada (`pending_extraction`).
+   - Extrai toda pesquisa pendente de extração: baixa o PDF de resultado, filtra para as páginas relevantes, roda o conteúdo por um LLM (`OpenAiLlmExtractor`) para extrair os quesitos, e faz o match de cada nome de candidato extraído contra o cadastro do know-hyper-cube (`extracted`, ou `failed` com um motivo se alguma etapa falhar).
+   - Também tenta novamente pesquisas anteriormente `failed`, e dá uma fatia limitada do backlog de backfill histórico sua vez assim que o trabalho do ciclo atual termina (veja `DEFAULT_BACKFILL_BATCH_SIZE`).
+2. **Descoberta de backfill histórico** (`runHistoricalBackfillDiscovery`, semanal) — registra pesquisas de ciclos eleitorais mais antigos, que mudam bem menos que o ciclo atual.
 
-Every step is isolated (`isolatedStep`): a failure in one part of a run (TSE unreachable, one adapter down, one pesquisa's extraction erroring) never aborts the rest of that run.
+Cada etapa é isolada (`isolatedStep`): uma falha em parte de uma execução (TSE fora do ar, um adapter indisponível, a extração de uma pesquisa dando erro) nunca aborta o resto daquela execução.
 
-**Result-source adapters** (`src/resultSources/`) — each institute's own site/API for published poll results, normalized to a common shape: `atlasintel`, `poder360`, `parana_pesquisas`, `ipsos_ipec`.
+**Adapters de fonte de resultado** (`src/resultSources/`) — o site/API de cada instituto para resultados de pesquisa publicados, normalizados para um formato comum: `atlasintel`, `poder360`, `parana_pesquisas`, `ipsos_ipec`.
 
-**Pesquisa status lifecycle**: `pending_result` → `pending_extraction` → `extracted` (or `failed`, retryable via `POST /pesquisas/:protocolo/retry`).
+**Ciclo de vida do status da pesquisa**: `pending_result` → `pending_extraction` → `extracted` (ou `failed`, que pode ser reprocessada via `POST /pesquisas/:protocolo/retry`).
 
-**Quesito review**: extractions below the confidence threshold are flagged `needs_review` rather than auto-published; candidatos that couldn't be confidently matched are surfaced separately for manual resolution (see API below).
+**Revisão de quesitos**: extrações abaixo do limiar de confiança são marcadas como `needs_review` em vez de publicadas automaticamente; candidatos que não puderam ser confiavelmente identificados são expostos separadamente para resolução manual (veja a API abaixo).
 
-## Requirements
+## Requisitos
 
 - Node.js >= 20
-- pnpm (`corepack enable` will pick up the version pinned in `package.json`)
-- Docker (for a local Postgres instance)
-- Read access to a know-hyper-cube database (for candidato matching against `cubo_fato_candidato`) — not provided by this repo's `docker-compose.yml`; point `CUBO_DATABASE_URL` at an existing instance
-- An `OPENAI_API_KEY` if you want the daily pipeline's LLM extraction step to actually run
+- pnpm (`corepack enable` detecta a versão fixada em `package.json`)
+- Docker (para uma instância local de Postgres)
+- Acesso de leitura a um banco know-hyper-cube (para o match de candidatos contra `cubo_fato_candidato`) — não é provido pelo `docker-compose.yml` deste repositório; aponte `CUBO_DATABASE_URL` para uma instância existente
+- Uma `OPENAI_API_KEY` se você quiser que a etapa de extração via LLM do pipeline diário realmente rode
 
-## Running locally
+## Rodando localmente
 
-1. Copy the environment template and adjust if needed:
+1. Copie o template de variáveis de ambiente e ajuste se necessário:
 
    ```sh
    cp .env.example .env
    ```
 
-2. Start a local Postgres:
+2. Suba um Postgres local:
 
    ```sh
    docker compose up -d
    ```
 
-3. Install dependencies and run the pending migrations:
+3. Instale as dependências e rode as migrations pendentes:
 
    ```sh
    pnpm install
    pnpm migration:run
    ```
 
-4. Start the service in watch mode:
+4. Suba o serviço em modo watch:
 
    ```sh
    pnpm start:dev
    ```
 
-   `GET /health` returns `200 {"status":"ok"}` once the service can reach the database. This is the only unauthenticated route — every other route requires the shared API key (see below).
+   `GET /health` retorna `200 {"status":"ok"}` assim que o serviço consegue alcançar o banco. Essa é a única rota sem autenticação — todas as outras exigem a API key compartilhada (veja abaixo).
 
-### Environment variables
+### Variáveis de ambiente
 
-| Variable             | Purpose                                                                                                   |
+| Variável             | Finalidade                                                                                                   |
 | --------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `PORT`                | HTTP port (default `3000`).                                                                                |
-| `DATABASE_URL`        | This service's own Postgres (matches `docker-compose.yml`).                                                |
-| `CUBO_DATABASE_URL`   | Read-only connection to know-hyper-cube, for candidato matching (`src/candidatos/pgCandidatoMatcher.ts`).   |
-| `API_KEY`             | Shared secret co-politics2 (and any other caller) authenticates with — `Authorization: Bearer <API_KEY>`. Required; the service refuses to start without it. |
-| `OPENAI_API_KEY`      | Used implicitly by the OpenAI SDK for the daily pipeline's PDF extraction (`OpenAiLlmExtractor`).            |
+| `PORT`                | Porta HTTP (padrão `3000`).                                                                                |
+| `DATABASE_URL`        | O Postgres deste próprio serviço (corresponde ao `docker-compose.yml`).                                    |
+| `CUBO_DATABASE_URL`   | Conexão somente leitura ao know-hyper-cube, para o match de candidatos (`src/candidatos/pgCandidatoMatcher.ts`). |
+| `API_KEY`             | Segredo compartilhado com o qual o co-politics2 (e qualquer outro chamador) se autentica — `Authorization: Bearer <API_KEY>`. Obrigatória; o serviço recusa iniciar sem ela. |
+| `OPENAI_API_KEY`      | Usada implicitamente pelo SDK da OpenAI na etapa de extração de PDF do pipeline diário (`OpenAiLlmExtractor`). |
 
 ## API
 
-All routes below (except `/health`) require `Authorization: Bearer <API_KEY>`.
+Todas as rotas abaixo (exceto `/health`) exigem `Authorization: Bearer <API_KEY>`.
 
-| Method & path                          | Purpose                                                                                   |
+| Método e rota                          | Finalidade                                                                                   |
 | --------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `GET /health`                           | Unauthenticated liveness/readiness check.                                                  |
-| `GET /pesquisas`                        | List pesquisas with their quesitos. Filters: `cargo`, `uf`, `from`/`to` (`YYYY-MM-DD`), `candidato_id`. |
-| `GET /pesquisas/:protocolo`             | A single pesquisa by protocolo, with its quesitos.                                         |
-| `GET /pesquisas/failed`                 | Pesquisas whose last extraction attempt failed, with the failure reason.                   |
-| `POST /pesquisas/:protocolo/retry`      | Resets a failed pesquisa to `pending_extraction` so the next scheduled run retries it sooner. |
-| `GET /candidatos/:candidatoId/pesquisas`| A single candidato's own trajectory across pesquisas (quesitos filtered to that candidato). |
-| `GET /quesitos/needs-review`            | Quesitos whose extraction confidence fell below the auto-publish threshold.                |
-| `PATCH /quesitos/:id/correction`        | Applies a manual correction to a quesito and marks it reviewed.                            |
-| `GET /quesitos/unresolved-candidato`    | Quesitos whose candidato couldn't be confidently matched against the registry.             |
-| `PATCH /quesitos/:id/candidato`         | Manually sets the resolved `candidatoId` on a quesito.                                     |
+| `GET /health`                           | Checagem de liveness/readiness, sem autenticação.                                          |
+| `GET /pesquisas`                        | Lista pesquisas com seus quesitos. Filtros: `cargo`, `uf`, `from`/`to` (`YYYY-MM-DD`), `candidato_id`. |
+| `GET /pesquisas/:protocolo`             | Uma única pesquisa pelo protocolo, com seus quesitos.                                      |
+| `GET /pesquisas/failed`                 | Pesquisas cuja última tentativa de extração falhou, com o motivo da falha.                 |
+| `POST /pesquisas/:protocolo/retry`      | Reseta uma pesquisa `failed` para `pending_extraction` para que a próxima execução agendada tente novamente mais cedo. |
+| `GET /candidatos/:candidatoId/pesquisas`| A trajetória de um único candidato ao longo das pesquisas (quesitos filtrados para esse candidato). |
+| `GET /quesitos/needs-review`            | Quesitos cuja confiança de extração ficou abaixo do limiar de publicação automática.        |
+| `PATCH /quesitos/:id/correction`        | Aplica uma correção manual a um quesito e o marca como revisado.                           |
+| `GET /quesitos/unresolved-candidato`    | Quesitos cujo candidato não pôde ser confiavelmente identificado contra o cadastro.         |
+| `PATCH /quesitos/:id/candidato`         | Define manualmente o `candidatoId` resolvido de um quesito.                                |
 
-Example:
+Exemplo:
 
 ```sh
 curl -H "Authorization: Bearer $API_KEY" http://localhost:3000/pesquisas?cargo=Governador&uf=SP
@@ -95,28 +95,28 @@ curl -H "Authorization: Bearer $API_KEY" http://localhost:3000/pesquisas?cargo=G
 
 ## Migrations
 
-Migrations live under `src/db/migrations` and are managed by the TypeORM CLI:
+As migrations ficam em `src/db/migrations` e são gerenciadas pela CLI do TypeORM:
 
 ```sh
-pnpm migration:generate src/db/migrations/<Name>   # generate from entity changes
-pnpm migration:run                                  # apply pending migrations
-pnpm migration:revert                                # roll back the last migration
+pnpm migration:generate src/db/migrations/<Name>   # gera a partir de mudanças nas entities
+pnpm migration:run                                  # aplica as migrations pendentes
+pnpm migration:revert                                # reverte a última migration
 ```
 
-## Tests
+## Testes
 
 ```sh
-pnpm test        # run the test suite
-pnpm typecheck    # type-check without emitting
+pnpm test        # roda a suíte de testes
+pnpm typecheck    # checa os tipos sem gerar output
 ```
 
-Tests exercise the app against a fake database (see `test/health.test.ts`) and don't require Postgres or a live `CUBO_DATABASE_URL`/`OPENAI_API_KEY` to run. Suites are organized by area under `test/` (`auth`, `candidatos`, `llm`, `pesquisas`, `resultSources/<adapter>`, `tse`), mirroring `src/`.
+Os testes rodam a aplicação contra um banco fake (veja `test/health.test.ts`) e não exigem Postgres nem uma `CUBO_DATABASE_URL`/`OPENAI_API_KEY` reais. As suítes são organizadas por área em `test/` (`auth`, `candidatos`, `llm`, `pesquisas`, `resultSources/<adapter>`, `tse`), espelhando `src/`.
 
-CI (`.github/workflows/ci.yml`) runs `pnpm typecheck`, `pnpm build`, and `pnpm test` on every push to `master` and every pull request.
+O CI (`.github/workflows/ci.yml`) roda `pnpm typecheck`, `pnpm build` e `pnpm test` em todo push para `master` e em todo pull request.
 
 ## Build
 
 ```sh
-pnpm build   # compiles to dist/
-pnpm start   # runs the compiled service (needs DATABASE_URL, CUBO_DATABASE_URL and API_KEY set)
+pnpm build   # compila para dist/
+pnpm start   # roda o serviço compilado (precisa de DATABASE_URL, CUBO_DATABASE_URL e API_KEY definidas)
 ```
