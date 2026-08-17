@@ -1,0 +1,76 @@
+name: Secure Deploy to Dokploy (VPN)
+
+on:
+  push:
+    branches:
+      - main
+  # Lets a deploy be re-run without an empty commit.
+  workflow_dispatch:
+
+# Two deploys racing on the same Dokploy compose leaves it in an undefined
+# state — queue them instead.
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Install OpenVPN
+        run: |
+          sudo apt update
+          sudo apt install -y openvpn openvpn-systemd-resolved
+
+      - name: Write OVPN config
+        env:
+          OVPN_CONFIG: ${{ secrets.OVPN_CONFIG }}
+        run: |
+          printf '%s' "$OVPN_CONFIG" > /tmp/config.ovpn
+
+      - name: Connect to VPN
+        uses: 'kota65535/github-openvpn-connect-action@v2'
+        with:
+          config_file: /tmp/config.ovpn
+          # If your OVPN file requires a username/password credentials file,
+          # you can uncomment the lines below and add them to GitHub secrets:
+          # username: ${{ secrets.VPN_USERNAME }}
+          # password: ${{ secrets.VPN_PASSWORD }}
+
+      - name: Verify Dokploy config is set
+        env:
+          DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+          DOKPLOY_COMPOSE_ID: ${{ vars.DOKPLOY_COMPOSE_ID }}
+        run: |
+          if [ -z "$DOKPLOY_URL" ]; then
+            echo "::error::DOKPLOY_URL var is empty or not visible to this workflow."
+            echo "Check org/repo variables at github.com/organizations/<org>/settings/variables/actions"
+            exit 1
+          fi
+          if [ -z "$DOKPLOY_API_KEY" ]; then
+            echo "::error::DOKPLOY_API_KEY secret is empty or not visible to this workflow."
+            exit 1
+          fi
+          if [ -z "$DOKPLOY_COMPOSE_ID" ]; then
+            echo "::error::DOKPLOY_COMPOSE_ID var is empty or not visible to this workflow."
+            echo "Set it to llmParser's Compose ID from the Dokploy UI (repo variable)."
+            exit 1
+          fi
+
+      - name: Trigger Dokploy Docker Compose Deploy
+        uses: qbix-tech/dokploy-deploy-action@v1
+        with:
+          dokploy_url: ${{ vars.DOKPLOY_URL }}
+          api_key: ${{ secrets.DOKPLOY_API_KEY }}
+          type: 'compose'
+          compose_id: ${{ vars.DOKPLOY_COMPOSE_ID }}
+
+      - name: Disconnect VPN
+        if: always()
+        run: |
+          sudo killall openvpn || true
