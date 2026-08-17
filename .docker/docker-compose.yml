@@ -1,0 +1,39 @@
+name: llmparser
+
+networks:
+  # Dokploy's Traefik lives on this network and routes the configured domain to
+  # `server`. Created by Dokploy on the host, never by Compose. Drop this (and
+  # the `networks:` key on `server`) only if llmParser should have no public
+  # ingress at all.
+  dokploy-network:
+    external: true
+
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: .docker/server/Dockerfile
+
+    # llmParser's full configuration surface — see .env.example. Postgres is not
+    # part of this compose: both URLs point at databases managed outside it, so
+    # set them (and the two secrets) as environment variables in Dokploy.
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - PORT=${PORT:-3000}
+      # llmParser's own schema (pesquisas, quesitos).
+      - DATABASE_URL=${DATABASE_URL}
+      # Read-only connection to know-hyper-cube, for candidato matching.
+      - CUBO_DATABASE_URL=${CUBO_DATABASE_URL}
+      # Shared secret co-politics2 authenticates with (Authorization: Bearer …).
+      # main.ts refuses to boot without it.
+      - API_KEY=${API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+
+    networks:
+      - dokploy-network
+      - default
+
+    expose:
+      - '3000'
+
+    restart: always
