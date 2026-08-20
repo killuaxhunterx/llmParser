@@ -32,32 +32,32 @@ export class Pesquisa {
   @Column({ type: 'varchar' })
   abrangencia!: Abrangencia;
 
-  @Column({ type: 'date', nullable: true })
+  @Column({ name: 'data_inicio_campo', type: 'date', nullable: true })
   dataInicioCampo!: string | null;
 
-  @Column({ type: 'date', nullable: true })
+  @Column({ name: 'data_fim_campo', type: 'date', nullable: true })
   dataFimCampo!: string | null;
 
-  @Column({ type: 'date' })
+  @Column({ name: 'data_registro', type: 'date' })
   dataRegistro!: string;
 
   @Column({ type: 'varchar', default: 'pending_result' })
   status!: PesquisaStatus;
 
-  @Column({ type: 'varchar', nullable: true })
+  @Column({ name: 'fonte_resultado', type: 'varchar', nullable: true })
   fonteResultado!: FonteResultado | null;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ name: 'result_pdf_url', type: 'text', nullable: true })
   resultPdfUrl!: string | null;
 
   // Set when status is 'failed' — why the last extraction attempt failed
   // (download error, LLM error). Cleared back to null on retry.
-  @Column({ type: 'text', nullable: true })
+  @Column({ name: 'failure_reason', type: 'text', nullable: true })
   failureReason!: string | null;
 
-  @CreateDateColumn()
+  @CreateDateColumn({ name: 'created_at' })
   createdAt!: Date;
 
-  @UpdateDateColumn()
+  @UpdateDateColumn({ name: 'updated_at' })
   updatedAt!: Date;
 }
