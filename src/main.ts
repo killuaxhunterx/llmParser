@@ -14,6 +14,7 @@ import { createAtlasIntelAdapter } from './resultSources/atlasintel/atlasIntelAd
 import { createIpsosIpecAdapter } from './resultSources/ipsosIpec/ipsosIpecAdapter';
 import { createParanaPesquisasAdapter } from './resultSources/paranaPesquisas/paranaPesquisasAdapter';
 import { createPoder360Adapter } from './resultSources/poder360/poder360Adapter';
+import { createQuaestAdapter } from './resultSources/quaest/quaestAdapter';
 import { startIntervalScheduler } from './scheduler';
 import { backfillYears } from './tse/backfillYears';
 import { fetchTseCatalog } from './tse/fetchTseCatalog';
@@ -66,7 +67,13 @@ async function main(): Promise<void> {
     extractionWriter: new TypeOrmExtractionWriter(dataSource),
     extractor: new OpenAiLlmExtractor(),
     candidatoMatcher: new PgCandidatoMatcher(cuboDataSource),
-    adapters: [createAtlasIntelAdapter(), createPoder360Adapter(), createParanaPesquisasAdapter(), createIpsosIpecAdapter()],
+    adapters: [
+      createAtlasIntelAdapter(),
+      createPoder360Adapter(),
+      createParanaPesquisasAdapter(),
+      createIpsosIpecAdapter(),
+      createQuaestAdapter(),
+    ],
     fetchCatalog: () => fetchTseCatalog(CURRENT_CYCLE_YEAR),
   };
   startIntervalScheduler(() => runScheduledPipeline(pipelineDeps), ONE_DAY_MS);

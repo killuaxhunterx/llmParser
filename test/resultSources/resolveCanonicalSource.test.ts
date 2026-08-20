@@ -25,7 +25,7 @@ describe('resolveCanonicalSource', () => {
     expect(resolveCanonicalSource(poder360, native)).toEqual({ canonical: native, crossCheck: poder360 });
   });
 
-  it.each(['atlasintel', 'parana_pesquisas', 'ipsos_ipec'] as const)(
+  it.each(['atlasintel', 'parana_pesquisas', 'ipsos_ipec', 'quaest'] as const)(
     '%s wins over poder360 regardless of arrival order',
     (sourceName) => {
       const native = candidate({ sourceName });

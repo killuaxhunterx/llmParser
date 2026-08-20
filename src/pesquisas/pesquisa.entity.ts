@@ -4,7 +4,7 @@ export type Abrangencia = 'nacional' | 'estadual' | 'municipal';
 
 export type PesquisaStatus = 'pending_result' | 'pending_extraction' | 'extracted' | 'failed';
 
-export type FonteResultado = 'poder360' | 'atlasintel' | 'parana_pesquisas' | 'ipsos_ipec';
+export type FonteResultado = 'poder360' | 'atlasintel' | 'parana_pesquisas' | 'ipsos_ipec' | 'quaest';
 
 @Entity({ name: 'pesquisas' })
 export class Pesquisa {
