@@ -1,4 +1,4 @@
-import { parsePoder360Posts, type WpPost } from '../../../src/resultSources/poder360/parsePoder360Posts';
+import { dedupeWpPostsById, parsePoder360Posts, type WpPost } from '../../../src/resultSources/poder360/parsePoder360Posts';
 
 function post(overrides: Partial<WpPost> & { id: number; contentHtml: string }): WpPost {
   return {
@@ -58,5 +58,21 @@ describe('parsePoder360Posts', () => {
 
   it('returns nothing for an empty post list', () => {
     expect(parsePoder360Posts([])).toEqual([]);
+  });
+});
+
+describe('dedupeWpPostsById', () => {
+  it('keeps a single copy of a post present in both categories (issue #27)', () => {
+    const shared = post({ id: 2516119, contentHtml: '<p>shared</p>' });
+    const posts = [shared, post({ id: 2516226, contentHtml: '<p>only in one category</p>' }), shared];
+
+    const deduped = dedupeWpPostsById(posts);
+
+    expect(deduped).toHaveLength(2);
+    expect(deduped.map((p) => p.id).sort()).toEqual([2516119, 2516226]);
+  });
+
+  it('returns nothing for an empty post list', () => {
+    expect(dedupeWpPostsById([])).toEqual([]);
   });
 });

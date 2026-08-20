@@ -38,3 +38,19 @@ export function parsePoder360Posts(posts: readonly WpPost[]): ResultCandidate[] 
 
   return candidates;
 }
+
+/**
+ * Poder360's `poder-pesquisas` and PoderData's own category are polled
+ * separately (issue #27) but a post cross-filed under both would otherwise
+ * yield duplicate candidates. Keeps the first occurrence by WordPress post id.
+ */
+export function dedupeWpPostsById(posts: readonly WpPost[]): WpPost[] {
+  const seen = new Set<number>();
+  const deduped: WpPost[] = [];
+  for (const post of posts) {
+    if (seen.has(post.id)) continue;
+    seen.add(post.id);
+    deduped.push(post);
+  }
+  return deduped;
+}
