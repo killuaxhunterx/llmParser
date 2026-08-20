@@ -1,21 +1,9 @@
-import { JOIN_WINDOW_MS, type QuaestPdfCandidate } from './matchQuaestReportPdf';
+import { joinQuaestRelatoriosToPdfCandidates, JOIN_WINDOW_MS, type QuaestMedia, type QuaestRelatorio } from './matchQuaestReportPdf';
 import { parseQuaestPosts, type QuaestPost } from './parseQuaestPosts';
-import { extractQuaestUfFromPdfUrl } from './quaestUfAliases';
 import type { ResultSourceAdapter } from '../resultCandidate';
 
 const BASE_URL = 'https://quaest.com.br/wp-json/wp/v2';
 const POST_CATEGORY_ID = 6; // "analises-de-pesquisas" — see docs/research/quaest-distribution.md §1
-
-interface QuaestRelatorio {
-  id: number;
-  date: string;
-  featured_media: number;
-}
-
-interface QuaestMedia {
-  id: number;
-  source_url: string;
-}
 
 async function fetchJson<T>(url: URL, label: string): Promise<T> {
   const response = await fetch(url);
@@ -51,7 +39,7 @@ async function fetchMedia(ids: readonly number[]): Promise<QuaestMedia[]> {
   const url = new URL(`${BASE_URL}/media`);
   url.searchParams.set('include', ids.join(','));
   url.searchParams.set('per_page', String(ids.length));
-  url.searchParams.set('_fields', 'id,source_url');
+  url.searchParams.set('_fields', 'id,source_url,mime_type');
   return fetchJson<QuaestMedia[]>(url, 'media');
 }
 
@@ -63,7 +51,10 @@ async function fetchMedia(ids: readonly number[]): Promise<QuaestMedia[]> {
  * fetched from a window that starts JOIN_WINDOW_DAYS before `after`, so a PDF
  * uploaded just before the incremental cursor is still visible as a join
  * candidate for a post right at the cursor's edge. All matching logic lives
- * in the pure parseQuaestPosts / matchQuaestReportPdf.
+ * in the pure parseQuaestPosts / matchQuaestReportPdf. Media that isn't
+ * actually a PDF (issue #4 — Quaest sometimes publishes an image card
+ * instead) is dropped by the pure joinQuaestRelatoriosToPdfCandidates and
+ * logged here.
  */
 export function createQuaestAdapter(): ResultSourceAdapter {
   return {
@@ -73,17 +64,12 @@ export function createQuaestAdapter(): ResultSourceAdapter {
 
       const [posts, relatorios] = await Promise.all([fetchPosts(after), fetchRelatorios(relatoriosAfter)]);
       const media = await fetchMedia(relatorios.map((relatorio) => relatorio.featured_media));
-      const mediaById = new Map(media.map((item) => [item.id, item]));
 
-      const pdfCandidates: QuaestPdfCandidate[] = [];
-      for (const relatorio of relatorios) {
-        const mediaItem = mediaById.get(relatorio.featured_media);
-        if (!mediaItem) continue;
-        pdfCandidates.push({
-          uf: extractQuaestUfFromPdfUrl(mediaItem.source_url),
-          url: mediaItem.source_url,
-          publishedAt: new Date(relatorio.date),
-        });
+      const { candidates: pdfCandidates, rejected } = joinQuaestRelatoriosToPdfCandidates(relatorios, media);
+      for (const item of rejected) {
+        console.warn(
+          `Quaest adapter: relatorio ${item.relatorioId} media ${item.mediaId} is not a PDF (mime type ${item.mimeType}) — skipped`,
+        );
       }
 
       return parseQuaestPosts(posts, pdfCandidates);
