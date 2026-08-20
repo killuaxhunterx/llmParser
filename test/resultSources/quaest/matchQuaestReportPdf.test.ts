@@ -69,17 +69,20 @@ describe('isPdfMimeType', () => {
 });
 
 describe('joinQuaestRelatoriosToPdfCandidates', () => {
-  function relatorio(overrides: Partial<QuaestRelatorio> & { id: number; featured_media: number }): QuaestRelatorio {
+  function relatorio(overrides: Partial<QuaestRelatorio> & { id: number }): QuaestRelatorio {
     return { date: '2026-07-30T00:00:00', ...overrides };
   }
 
-  function media(overrides: Partial<QuaestMedia> & { id: number; source_url: string }): QuaestMedia {
+  function media(overrides: Partial<QuaestMedia> & { id: number; post: number; source_url: string }): QuaestMedia {
     return { mime_type: 'application/pdf', ...overrides };
   }
 
-  it('builds a candidate from a relatorio whose media is a real PDF', () => {
-    const relatorios = [relatorio({ id: 1, featured_media: 100 })];
-    const mediaList = [media({ id: 100, source_url: 'https://quaest.com.br/wp-content/uploads/2026/07/GENIALQUAESTCEARAJUL26.pdf' })];
+  it('builds a candidate from a relatorio whose attachments include exactly one real PDF (issue #6 — alongside its cover image)', () => {
+    const relatorios = [relatorio({ id: 4532 })];
+    const mediaList = [
+      media({ id: 4534, post: 4532, source_url: 'https://quaest.com.br/.../cover.png', mime_type: 'image/png' }),
+      media({ id: 4533, post: 4532, source_url: 'https://quaest.com.br/wp-content/uploads/2026/07/GENIALQUAESTCEARAJUL26.pdf' }),
+    ];
 
     const result = joinQuaestRelatoriosToPdfCandidates(relatorios, mediaList);
 
@@ -93,28 +96,35 @@ describe('joinQuaestRelatoriosToPdfCandidates', () => {
     expect(result.rejected).toEqual([]);
   });
 
-  it('rejects a relatorio whose media is an image, not a PDF (issue #4)', () => {
-    const relatorios = [relatorio({ id: 2, featured_media: 200 })];
+  it('rejects a relatorio whose attachments have no PDF at all', () => {
+    const relatorios = [relatorio({ id: 2 })];
+    const mediaList = [media({ id: 200, post: 2, source_url: 'https://quaest.com.br/.../cover.png', mime_type: 'image/png' })];
+
+    const result = joinQuaestRelatoriosToPdfCandidates(relatorios, mediaList);
+
+    expect(result.candidates).toEqual([]);
+    expect(result.rejected).toEqual([{ relatorioId: 2, pdfAttachmentCount: 0 }]);
+  });
+
+  it('rejects a relatorio with more than one PDF attachment — never guesses which one is the real report', () => {
+    const relatorios = [relatorio({ id: 3 })];
     const mediaList = [
-      media({
-        id: 200,
-        source_url: 'https://quaest.com.br/wp-content/uploads/2026/07/Pesquisa-Genial-Quaest-Ceara-julho-2026.png',
-        mime_type: 'image/png',
-      }),
+      media({ id: 301, post: 3, source_url: 'https://quaest.com.br/.../v1.pdf' }),
+      media({ id: 302, post: 3, source_url: 'https://quaest.com.br/.../v2.pdf' }),
     ];
 
     const result = joinQuaestRelatoriosToPdfCandidates(relatorios, mediaList);
 
     expect(result.candidates).toEqual([]);
-    expect(result.rejected).toEqual([{ relatorioId: 2, mediaId: 200, mimeType: 'image/png' }]);
+    expect(result.rejected).toEqual([{ relatorioId: 3, pdfAttachmentCount: 2 }]);
   });
 
-  it('skips a relatorio whose featured_media has no matching media item', () => {
-    const relatorios = [relatorio({ id: 3, featured_media: 300 })];
+  it('rejects a relatorio with no attachments at all', () => {
+    const relatorios = [relatorio({ id: 4 })];
 
     const result = joinQuaestRelatoriosToPdfCandidates(relatorios, []);
 
     expect(result.candidates).toEqual([]);
-    expect(result.rejected).toEqual([]);
+    expect(result.rejected).toEqual([{ relatorioId: 4, pdfAttachmentCount: 0 }]);
   });
 });

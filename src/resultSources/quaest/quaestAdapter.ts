@@ -30,17 +30,42 @@ async function fetchRelatorios(after: Date): Promise<QuaestRelatorio[]> {
   url.searchParams.set('per_page', '50');
   url.searchParams.set('orderby', 'date');
   url.searchParams.set('order', 'asc');
-  url.searchParams.set('_fields', 'id,date,featured_media');
+  url.searchParams.set('_fields', 'id,date');
   return fetchJson<QuaestRelatorio[]>(url, 'relatorios');
 }
 
-async function fetchMedia(ids: readonly number[]): Promise<QuaestMedia[]> {
-  if (ids.length === 0) return [];
-  const url = new URL(`${BASE_URL}/media`);
-  url.searchParams.set('include', ids.join(','));
-  url.searchParams.set('per_page', String(ids.length));
-  url.searchParams.set('_fields', 'id,source_url,mime_type');
-  return fetchJson<QuaestMedia[]>(url, 'media');
+// The real report PDF is never the relatorio's featured_media (that's just
+// its cover thumbnail) — it's a sibling attachment with the same post
+// parent, only reachable via ?parent=, batched across all relatorio ids into
+// as few requests as possible (issue #6). A relatorio-heavy window (up to 50
+// relatorios, each carrying 2+ attachments) can exceed WP's 100-item
+// per_page cap, so this pages through with X-WP-TotalPages instead of
+// assuming one page always covers everything.
+async function fetchAttachments(relatorioIds: readonly number[]): Promise<QuaestMedia[]> {
+  if (relatorioIds.length === 0) return [];
+
+  const attachments: QuaestMedia[] = [];
+  let page = 1;
+  let totalPages = 1;
+
+  do {
+    const url = new URL(`${BASE_URL}/media`);
+    url.searchParams.set('parent', relatorioIds.join(','));
+    url.searchParams.set('per_page', '100');
+    url.searchParams.set('page', String(page));
+    url.searchParams.set('_fields', 'id,post,source_url,mime_type');
+
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`Quaest adapter: HTTP ${response.status} fetching media ${url.toString()}`);
+    }
+    attachments.push(...((await response.json()) as QuaestMedia[]));
+
+    totalPages = Number(response.headers.get('X-WP-TotalPages') ?? '1');
+    page += 1;
+  } while (page <= totalPages);
+
+  return attachments;
 }
 
 /**
@@ -51,10 +76,11 @@ async function fetchMedia(ids: readonly number[]): Promise<QuaestMedia[]> {
  * fetched from a window that starts JOIN_WINDOW_DAYS before `after`, so a PDF
  * uploaded just before the incremental cursor is still visible as a join
  * candidate for a post right at the cursor's edge. All matching logic lives
- * in the pure parseQuaestPosts / matchQuaestReportPdf. Media that isn't
- * actually a PDF (issue #4 — Quaest sometimes publishes an image card
- * instead) is dropped by the pure joinQuaestRelatoriosToPdfCandidates and
- * logged here.
+ * in the pure parseQuaestPosts / matchQuaestReportPdf. A relatorio whose
+ * attachments don't resolve to exactly one real PDF (issue #4 — some
+ * attachments are images; issue #6 — the featured_media is only the cover,
+ * never the report itself) is dropped by the pure
+ * joinQuaestRelatoriosToPdfCandidates and logged here.
  */
 export function createQuaestAdapter(): ResultSourceAdapter {
   return {
@@ -63,12 +89,12 @@ export function createQuaestAdapter(): ResultSourceAdapter {
       const relatoriosAfter = new Date(after.getTime() - JOIN_WINDOW_MS);
 
       const [posts, relatorios] = await Promise.all([fetchPosts(after), fetchRelatorios(relatoriosAfter)]);
-      const media = await fetchMedia(relatorios.map((relatorio) => relatorio.featured_media));
+      const attachments = await fetchAttachments(relatorios.map((relatorio) => relatorio.id));
 
-      const { candidates: pdfCandidates, rejected } = joinQuaestRelatoriosToPdfCandidates(relatorios, media);
+      const { candidates: pdfCandidates, rejected } = joinQuaestRelatoriosToPdfCandidates(relatorios, attachments);
       for (const item of rejected) {
         console.warn(
-          `Quaest adapter: relatorio ${item.relatorioId} media ${item.mediaId} is not a PDF (mime type ${item.mimeType}) — skipped`,
+          `Quaest adapter: relatorio ${item.relatorioId} has ${item.pdfAttachmentCount} PDF attachments (expected exactly 1) — skipped`,
         );
       }
 

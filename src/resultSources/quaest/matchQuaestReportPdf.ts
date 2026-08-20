@@ -9,24 +9,23 @@ export interface QuaestPdfCandidate {
 export interface QuaestRelatorio {
   id: number;
   date: string;
-  featured_media: number;
 }
 
 export interface QuaestMedia {
   id: number;
+  post: number;
   source_url: string;
   mime_type: string;
 }
 
-export interface RejectedQuaestMedia {
+export interface RejectedQuaestRelatorio {
   relatorioId: number;
-  mediaId: number;
-  mimeType: string;
+  pdfAttachmentCount: number;
 }
 
 export interface QuaestPdfCandidatesResult {
   candidates: QuaestPdfCandidate[];
-  rejected: RejectedQuaestMedia[];
+  rejected: RejectedQuaestRelatorio[];
 }
 
 const PDF_MIME_TYPE = 'application/pdf';
@@ -42,32 +41,44 @@ export function isPdfMimeType(mimeType: string): boolean {
 }
 
 /**
- * Joins each relatorio to its featured media item, splitting the result into
- * PDF candidates for matchQuaestReportPdf and the media rejected for not
- * actually being a PDF (issue #4 — Quaest's relatorios/media collection has
- * been observed serving image mime types instead). Pure: no I/O, no
- * logging — the caller (the adapter, which does I/O) logs each rejection.
+ * Joins each relatorio to its media attachments (fetched by the caller via
+ * WordPress's `?parent=<relatorio id>`, not `featured_media` — the featured
+ * image is only the report's cover thumbnail; the real PDF is a sibling
+ * attachment with no other link to the relatorio, issue #6) and picks out
+ * the one that's an actual PDF (issue #4 — some attachments are images).
+ * A relatorio whose attachments contain anything other than exactly one PDF
+ * is rejected rather than guessed at: zero means no report was ever
+ * attached, more than one means there's no reliable way to tell which
+ * attachment is the real report. Pure: no I/O, no logging — the caller (the
+ * adapter, which does I/O) logs each rejection.
  */
 export function joinQuaestRelatoriosToPdfCandidates(
   relatorios: readonly QuaestRelatorio[],
   media: readonly QuaestMedia[],
 ): QuaestPdfCandidatesResult {
-  const mediaById = new Map(media.map((item) => [item.id, item]));
+  const mediaByRelatorio = new Map<number, QuaestMedia[]>();
+  for (const item of media) {
+    const attachments = mediaByRelatorio.get(item.post) ?? [];
+    attachments.push(item);
+    mediaByRelatorio.set(item.post, attachments);
+  }
+
   const candidates: QuaestPdfCandidate[] = [];
-  const rejected: RejectedQuaestMedia[] = [];
+  const rejected: RejectedQuaestRelatorio[] = [];
 
   for (const relatorio of relatorios) {
-    const mediaItem = mediaById.get(relatorio.featured_media);
-    if (!mediaItem) continue;
+    const attachments = mediaByRelatorio.get(relatorio.id) ?? [];
+    const pdfAttachments = attachments.filter((item) => isPdfMimeType(item.mime_type));
 
-    if (!isPdfMimeType(mediaItem.mime_type)) {
-      rejected.push({ relatorioId: relatorio.id, mediaId: mediaItem.id, mimeType: mediaItem.mime_type });
+    if (pdfAttachments.length !== 1) {
+      rejected.push({ relatorioId: relatorio.id, pdfAttachmentCount: pdfAttachments.length });
       continue;
     }
 
+    const pdf = pdfAttachments[0] as QuaestMedia;
     candidates.push({
-      uf: extractQuaestUfFromPdfUrl(mediaItem.source_url),
-      url: mediaItem.source_url,
+      uf: extractQuaestUfFromPdfUrl(pdf.source_url),
+      url: pdf.source_url,
       publishedAt: new Date(relatorio.date),
     });
   }
