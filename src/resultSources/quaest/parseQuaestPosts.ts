@@ -1,6 +1,6 @@
 import { extractQuaestProtocolos } from './extractQuaestProtocolos';
 import { matchQuaestReportPdf, type QuaestPdfCandidate } from './matchQuaestReportPdf';
-import { extractQuaestUfMentions } from './quaestUfAliases';
+import { extractQuaestUfMentionsInTitle } from './quaestUfAliases';
 import type { ResultCandidate } from '../resultCandidate';
 
 export interface QuaestPost {
@@ -35,7 +35,7 @@ export function parseQuaestPosts(posts: readonly QuaestPost[], pdfCandidates: re
     const protocolos = extractQuaestProtocolos(post.content.rendered);
     if (protocolos.length === 0) continue;
 
-    const ufs = extractQuaestUfMentions(post.title.rendered);
+    const ufs = extractQuaestUfMentionsInTitle(post.title.rendered);
     if (ufs.length === 0) continue;
 
     const publishedAt = new Date(post.date);

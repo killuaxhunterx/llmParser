@@ -1,6 +1,7 @@
 import {
   extractQuaestUfFromPdfUrl,
   extractQuaestUfMentions,
+  extractQuaestUfMentionsInTitle,
   extractSingleQuaestUf,
 } from '../../../src/resultSources/quaest/quaestUfAliases';
 
@@ -30,6 +31,75 @@ describe('extractQuaestUfMentions', () => {
 
   it('returns an empty array when no state is mentioned', () => {
     expect(extractQuaestUfMentions('Pesquisa Genial/Quaest: cenário nacional')).toEqual([]);
+  });
+});
+
+describe('extractQuaestUfMentionsInTitle', () => {
+  it('does not let a two-letter code falsely match inside an unrelated word (issue #7 — "disputa" contains "sp")', () => {
+    // Real title, post 4709 — a national poll, no state should be found.
+    expect(
+      extractQuaestUfMentionsInTitle('Genial/Quaest: a recuperação de Flávio Bolsonaro e o novo ritmo da disputa presidencial'),
+    ).toEqual([]);
+    // Real title, post 3813 — same bug, another national poll.
+    expect(extractQuaestUfMentionsInTitle('Genial/Quaest: Lula lidera, mas não empolga: os sinais da disputa presidencial')).toEqual([]);
+    // "respeito" contains "sp" too, same failure mode as "disputa".
+    expect(extractQuaestUfMentionsInTitle('Genial/Quaest: o respeito dos eleitores pela apuração')).toEqual([]);
+  });
+
+  it('requires every match to be capitalized, not just the two originally-flagged homographs (issue #7 review) — "má"/MA (Maranhão)', () => {
+    expect(extractQuaestUfMentionsInTitle('Genial/Quaest: a avaliação do governo é boa ou má para os eleitores')).toEqual([]);
+    expect(extractQuaestUfMentionsInTitle('Genial/Quaest: eleições no Maranhão')).toEqual(['MA']);
+  });
+
+  it('does not add a phantom extra state to a real multi-state title (issue #7 — post 4186)', () => {
+    expect(extractQuaestUfMentionsInTitle('Genial/Quaest em Minas e Pernambuco: os novos cenários da disputa eleitoral')).toEqual([
+      'PE',
+      'MG',
+    ]);
+  });
+
+  it('does not treat a national round-up post as single-state (issue #7 — post 4314, 11 protocolos)', () => {
+    expect(
+      extractQuaestUfMentionsInTitle('Pesquisa Genial/Quaest: o mapa das eleições de 2026 nos principais estados do Brasil'),
+    ).toEqual([]);
+  });
+
+  it('does not read the lowercase preposition "para" as the state Pará, but does read a capitalized "Pará" (issue #7 — post 4346)', () => {
+    expect(
+      extractQuaestUfMentionsInTitle('Genial/Quaest: a movimentação na avaliação do governo Lula e o cenário eleitoral para 2026'),
+    ).toEqual([]);
+    expect(extractQuaestUfMentionsInTitle('Genial/Quaest: os cenários eleitorais no Rio de Janeiro, Paraná e Pará')).toEqual([
+      'RJ',
+      'PR',
+      'PA',
+    ]);
+  });
+
+  it('does not read the lowercase conjunction "se" as the state Sergipe, but does read a capitalized "Sergipe"', () => {
+    expect(extractQuaestUfMentionsInTitle('Genial/Quaest: o que muda se Lula perder no 2º turno')).toEqual([]);
+    expect(extractQuaestUfMentionsInTitle('Genial/Quaest: eleições em Sergipe')).toEqual(['SE']);
+  });
+
+  it('recognizes a bare two-letter code for any state in a title, not just the handful safe under substring matching (issue #7 — post 4570)', () => {
+    // Order isn't a contract — like extractQuaestUfMentions, it reflects
+    // alias-table order, not the state's position in the text.
+    const result = extractQuaestUfMentionsInTitle('Pesquisa Genial/Quaest: confira os cenários eleitorais no RJ, PR e PA');
+    expect(result).toHaveLength(3);
+    expect(result).toEqual(expect.arrayContaining(['RJ', 'PR', 'PA']));
+  });
+
+  it('still finds every state in a real multi-state title (regression)', () => {
+    const result = extractQuaestUfMentionsInTitle('Pesquisa Genial/Quaest: eleições no Rio Grande do Sul, Goiás e Ceará');
+    expect(result).toHaveLength(3);
+    expect(result).toEqual(expect.arrayContaining(['RS', 'GO', 'CE']));
+  });
+
+  it('still recognizes the informal short form "Minas" for Minas Gerais (regression)', () => {
+    expect(extractQuaestUfMentionsInTitle('Pesquisa Genial/Quaest: eleições em Minas e Pernambuco')).toEqual(['PE', 'MG']);
+  });
+
+  it('returns an empty array when no state is mentioned', () => {
+    expect(extractQuaestUfMentionsInTitle('Pesquisa Genial/Quaest: cenário nacional')).toEqual([]);
   });
 });
 
