@@ -99,6 +99,94 @@ describe('createQuaestAdapter', () => {
     fetchSpy.mockRestore();
   });
 
+  it('paginates through /relatorios when a window has more relatorios than fit on one page (issue #8)', async () => {
+    const posts: unknown[] = [];
+    const page1 = [{ id: 810, date: '2026-07-10T00:00:00' }];
+    const page2 = [{ id: 850, date: '2026-07-27T00:00:00' }];
+    const media = [
+      { id: 851, post: 850, source_url: 'https://quaest.com.br/wp-content/uploads/2026/07/GENIALQUAESTRJJUL26.pdf', mime_type: 'application/pdf' },
+    ];
+
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = input.toString();
+      if (url.includes('/posts')) return jsonResponse(posts);
+      if (url.includes('/relatorios')) {
+        const page = new URL(url).searchParams.get('page') ?? '1';
+        return jsonResponse(page === '2' ? page2 : page1, { 'X-WP-TotalPages': '2' });
+      }
+      if (url.includes('/media')) return jsonResponse(media, { 'X-WP-TotalPages': '1' });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    await createQuaestAdapter().discoverCandidates(new Date('2026-07-01T00:00:00Z'));
+
+    const relatorioCalls = fetchSpy.mock.calls.map((call) => call[0]!.toString()).filter((url) => url.includes('/relatorios'));
+    expect(relatorioCalls).toHaveLength(2);
+    expect(relatorioCalls[0]).toContain('page=1');
+    expect(relatorioCalls[1]).toContain('page=2');
+    // The relatorio only reachable via page 2 (id 850, with a real PDF) must
+    // have actually been fetched and joined — not just requested.
+    const mediaCalls = fetchSpy.mock.calls.map((call) => call[0]!.toString()).filter((url) => url.includes('/media'));
+    expect(mediaCalls[0]).toContain('parent=810%2C850');
+
+    fetchSpy.mockRestore();
+  });
+
+  it('paginates through /posts when a window has more posts than fit on one page (issue #8)', async () => {
+    const page1 = [
+      {
+        id: 601,
+        date: '2026-07-10T00:00:00',
+        link: 'https://quaest.com.br/x/',
+        title: { rendered: 'Genial/Quaest: eleições no Ceará' },
+        content: { rendered: '<p>CE-01111/2026.</p>' },
+      },
+    ];
+    const page2 = [
+      {
+        id: 602,
+        date: '2026-07-27T00:00:00',
+        link: 'https://quaest.com.br/y/',
+        title: { rendered: 'Genial/Quaest: eleições no Rio de Janeiro' },
+        content: { rendered: '<p>RJ-02222/2026.</p>' },
+      },
+    ];
+    const relatorios = [{ id: 850, date: '2026-07-27T00:00:00' }];
+    const media = [
+      { id: 851, post: 850, source_url: 'https://quaest.com.br/wp-content/uploads/2026/07/GENIALQUAESTRJJUL26.pdf', mime_type: 'application/pdf' },
+    ];
+
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = input.toString();
+      if (url.includes('/posts')) {
+        const page = new URL(url).searchParams.get('page') ?? '1';
+        return jsonResponse(page === '2' ? page2 : page1, { 'X-WP-TotalPages': '2' });
+      }
+      if (url.includes('/relatorios')) return jsonResponse(relatorios);
+      if (url.includes('/media')) return jsonResponse(media, { 'X-WP-TotalPages': '1' });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const candidates = await createQuaestAdapter().discoverCandidates(new Date('2026-07-01T00:00:00Z'));
+
+    const postCalls = fetchSpy.mock.calls.map((call) => call[0]!.toString()).filter((url) => url.includes('/posts'));
+    expect(postCalls).toHaveLength(2);
+    expect(postCalls[0]).toContain('page=1');
+    expect(postCalls[1]).toContain('page=2');
+    // The post only reachable via page 2 (id 602, Rio de Janeiro) must have
+    // actually produced a candidate — not just been requested.
+    expect(candidates).toEqual([
+      {
+        protocolo: 'RJ-02222/2026',
+        pdfUrl: 'https://quaest.com.br/wp-content/uploads/2026/07/GENIALQUAESTRJJUL26.pdf',
+        sourceName: 'quaest',
+        publishedAt: new Date('2026-07-27T00:00:00'),
+      },
+    ]);
+
+    fetchSpy.mockRestore();
+  });
+
   it('warns when a post names a state with no qualifying PDF join, without surfacing it as a candidate (issue #5)', async () => {
     const posts = [
       {
