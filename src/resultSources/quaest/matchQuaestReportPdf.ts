@@ -91,6 +91,8 @@ export interface QuaestReportMention {
   postPublishedAt: Date;
 }
 
+export type QuaestReportMatchOutcome = { matched: true; pdf: QuaestPdfCandidate } | { matched: false; candidateCount: number };
+
 // See issue #26: the only non-exact-match join in the whole pipeline, so it
 // must stay tight. Quaest's own reports for a given state historically
 // cluster within a day or two of the announcing blog post (docs/research/quaest-distribution.md
@@ -104,19 +106,19 @@ export const JOIN_WINDOW_MS = JOIN_WINDOW_DAYS * 24 * 60 * 60 * 1000;
  * separate `relatorios`/media PDF collection — there is no shared id linking
  * the two WordPress collections (docs/research/quaest-distribution.md §2).
  * Pure: no I/O, no logging. Matches by UF (parsed from the PDF filename by
- * the caller) plus this tight publish-date window, and returns null whenever
- * the qualifying candidate count isn't exactly one — a wrong guess here would
- * silently attach an LLM extraction to the wrong pesquisa, so ambiguity is
- * always treated as "no match" rather than picked arbitrarily.
+ * the caller) plus this tight publish-date window, and reports "no match"
+ * whenever the qualifying candidate count isn't exactly one — a wrong guess
+ * here would silently attach an LLM extraction to the wrong pesquisa, so
+ * ambiguity is always treated as "no match" rather than picked arbitrarily.
+ * `candidateCount` on a "no match" outcome lets the caller (ultimately the
+ * adapter, which does I/O) log why — 0 means no report was ever published
+ * in the window, 2+ means an unresolved ambiguity (issue #5).
  */
-export function matchQuaestReportPdf(
-  mention: QuaestReportMention,
-  candidates: readonly QuaestPdfCandidate[],
-): QuaestPdfCandidate | null {
+export function matchQuaestReportPdf(mention: QuaestReportMention, candidates: readonly QuaestPdfCandidate[]): QuaestReportMatchOutcome {
   const qualifying = candidates.filter(
     (candidate) =>
       candidate.uf === mention.uf && Math.abs(candidate.publishedAt.getTime() - mention.postPublishedAt.getTime()) <= JOIN_WINDOW_MS,
   );
 
-  return qualifying.length === 1 ? (qualifying[0] as QuaestPdfCandidate) : null;
+  return qualifying.length === 1 ? { matched: true, pdf: qualifying[0] as QuaestPdfCandidate } : { matched: false, candidateCount: qualifying.length };
 }

@@ -11,6 +11,17 @@ export interface QuaestPost {
   content: { rendered: string };
 }
 
+export interface UnmatchedQuaestReportMention {
+  postId: number;
+  uf: string;
+  candidateCount: number;
+}
+
+export interface QuaestPostsResult {
+  candidates: ResultCandidate[];
+  unmatched: UnmatchedQuaestReportMention[];
+}
+
 /**
  * Joins Quaest blog posts (the only place the protocolo appears, see
  * extractQuaestProtocolos) to the separate relatorios/media PDF collection
@@ -27,9 +38,16 @@ export interface QuaestPost {
  * single-state post too: a protocolo whose UF prefix names a *different*
  * state than the one in the title (title parsing having missed a second
  * state, say) is likewise dropped, never attached to the wrong PDF.
+ *
+ * Every (post, uf) pair that matchQuaestReportPdf couldn't resolve to
+ * exactly one PDF is reported in `unmatched` instead of being silently
+ * dropped, so the caller (the adapter, which does I/O) can log it (issue
+ * #5) — a post whose title/protocolo extraction found nothing at all is a
+ * different, earlier kind of silence, out of scope here.
  */
-export function parseQuaestPosts(posts: readonly QuaestPost[], pdfCandidates: readonly QuaestPdfCandidate[]): ResultCandidate[] {
+export function parseQuaestPosts(posts: readonly QuaestPost[], pdfCandidates: readonly QuaestPdfCandidate[]): QuaestPostsResult {
   const candidates: ResultCandidate[] = [];
+  const unmatched: UnmatchedQuaestReportMention[] = [];
 
   for (const post of posts) {
     const protocolos = extractQuaestProtocolos(post.content.rendered);
@@ -42,17 +60,20 @@ export function parseQuaestPosts(posts: readonly QuaestPost[], pdfCandidates: re
     const singleState = ufs.length === 1;
 
     for (const uf of ufs) {
-      const pdf = matchQuaestReportPdf({ uf, postPublishedAt: publishedAt }, pdfCandidates);
-      if (!pdf) continue;
+      const outcome = matchQuaestReportPdf({ uf, postPublishedAt: publishedAt }, pdfCandidates);
+      if (!outcome.matched) {
+        unmatched.push({ postId: post.id, uf, candidateCount: outcome.candidateCount });
+        continue;
+      }
 
       const attachedProtocolos = protocolos.filter(
         (protocolo) => protocolo.startsWith(`${uf}-`) || (singleState && protocolo.startsWith('BR-')),
       );
       for (const protocolo of attachedProtocolos) {
-        candidates.push({ protocolo, pdfUrl: pdf.url, sourceName: 'quaest', publishedAt });
+        candidates.push({ protocolo, pdfUrl: outcome.pdf.url, sourceName: 'quaest', publishedAt });
       }
     }
   }
 
-  return candidates;
+  return { candidates, unmatched };
 }

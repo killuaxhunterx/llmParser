@@ -29,7 +29,7 @@ describe('parseQuaestPosts', () => {
     ];
     const pdfs = [pdf({ uf: 'CE', url: 'https://quaest.com.br/wp-content/uploads/2026/07/GENIALQUAESTCEARAJUL26.pdf' })];
 
-    const candidates = parseQuaestPosts(posts, pdfs);
+    const { candidates, unmatched } = parseQuaestPosts(posts, pdfs);
 
     expect(candidates).toEqual(
       expect.arrayContaining([
@@ -48,6 +48,7 @@ describe('parseQuaestPosts', () => {
       ]),
     );
     expect(candidates).toHaveLength(2);
+    expect(unmatched).toEqual([]);
   });
 
   it('in a multi-state post, only attaches protocolos whose own UF prefix matches the joined state — drops ambiguous BR protocolos', () => {
@@ -66,15 +67,16 @@ describe('parseQuaestPosts', () => {
       pdf({ uf: 'RS', url: 'https://quaest.com.br/wp-content/uploads/2026/07/GENIALQUAESTRSJUL26.pdf' }),
     ];
 
-    const candidates = parseQuaestPosts(posts, pdfs);
+    const { candidates, unmatched } = parseQuaestPosts(posts, pdfs);
 
     expect(candidates.map((c) => c.protocolo).sort()).toEqual(['CE-09277/2026', 'GO-01701/2026', 'RS-04790/2026']);
     expect(candidates.find((c) => c.protocolo === 'GO-01701/2026')?.pdfUrl).toBe(
       'https://quaest.com.br/wp-content/uploads/2026/07/GENIALQUAESTGOIASJUL26.pdf',
     );
+    expect(unmatched).toEqual([]);
   });
 
-  it('skips a state within a multi-state post when its PDF join is ambiguous, but still yields the others', () => {
+  it('skips a state within a multi-state post when its PDF join is ambiguous, but still yields the others, and reports the ambiguity (issue #5)', () => {
     const posts = [
       post({
         id: 3,
@@ -89,7 +91,7 @@ describe('parseQuaestPosts', () => {
       pdf({ uf: 'BA', url: 'https://quaest.com.br/wp-content/uploads/2026/07/GENIALQUAESTBAHIAJUL26.pdf' }),
     ];
 
-    const candidates = parseQuaestPosts(posts, pdfs);
+    const { candidates, unmatched } = parseQuaestPosts(posts, pdfs);
 
     expect(candidates).toEqual([
       {
@@ -99,6 +101,22 @@ describe('parseQuaestPosts', () => {
         publishedAt: new Date('2026-07-29T09:15:00'),
       },
     ]);
+    expect(unmatched).toEqual([{ postId: 3, uf: 'SP', candidateCount: 2 }]);
+  });
+
+  it('reports a state with zero qualifying PDF candidates as unmatched (issue #5)', () => {
+    const posts = [
+      post({
+        id: 7,
+        title: 'Pesquisa Genial/Quaest: eleições no Ceará',
+        contentHtml: '<p>protocolos: CE-09277/2026.</p>',
+      }),
+    ];
+
+    const { candidates, unmatched } = parseQuaestPosts(posts, []);
+
+    expect(candidates).toEqual([]);
+    expect(unmatched).toEqual([{ postId: 7, uf: 'CE', candidateCount: 0 }]);
   });
 
   it('drops a stray protocolo whose UF does not match the single state named in the title (title parsing may have missed a second state)', () => {
@@ -111,7 +129,7 @@ describe('parseQuaestPosts', () => {
     ];
     const pdfs = [pdf({ uf: 'CE', url: 'https://quaest.com.br/wp-content/uploads/2026/07/GENIALQUAESTCEARAJUL26.pdf' })];
 
-    const candidates = parseQuaestPosts(posts, pdfs);
+    const { candidates } = parseQuaestPosts(posts, pdfs);
 
     expect(candidates.map((c) => c.protocolo).sort()).toEqual(['BR-03238/2026', 'CE-09277/2026']);
   });
@@ -119,7 +137,7 @@ describe('parseQuaestPosts', () => {
   it('produces nothing for a post with no protocolo', () => {
     const posts = [post({ id: 4, title: 'Pesquisa Genial/Quaest: cenário nacional', contentHtml: '<p>sem registro.</p>' })];
 
-    expect(parseQuaestPosts(posts, [])).toEqual([]);
+    expect(parseQuaestPosts(posts, [])).toEqual({ candidates: [], unmatched: [] });
   });
 
   it('produces nothing for a post whose title names no state', () => {
@@ -127,10 +145,10 @@ describe('parseQuaestPosts', () => {
       post({ id: 5, title: 'Pesquisa Genial/Quaest: cenário nacional', contentHtml: '<p>BR-01871/2026.</p>' }),
     ];
 
-    expect(parseQuaestPosts(posts, [pdf({ uf: 'CE', url: 'https://quaest.com.br/x.pdf' })])).toEqual([]);
+    expect(parseQuaestPosts(posts, [pdf({ uf: 'CE', url: 'https://quaest.com.br/x.pdf' })])).toEqual({ candidates: [], unmatched: [] });
   });
 
   it('returns nothing for an empty post list', () => {
-    expect(parseQuaestPosts([], [])).toEqual([]);
+    expect(parseQuaestPosts([], [])).toEqual({ candidates: [], unmatched: [] });
   });
 });

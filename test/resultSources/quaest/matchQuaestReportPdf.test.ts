@@ -21,30 +21,30 @@ describe('matchQuaestReportPdf', () => {
   it('accepts the PDF when exactly one candidate qualifies (same UF, within the join window)', () => {
     const candidate = pdf({ url: 'https://quaest.com.br/wp-content/uploads/2026/07/GENIALQUAESTCEARAJUL26.pdf' });
 
-    expect(matchQuaestReportPdf(mention, [candidate])).toBe(candidate);
+    expect(matchQuaestReportPdf(mention, [candidate])).toEqual({ matched: true, pdf: candidate });
   });
 
-  it('refuses to match when zero candidates qualify', () => {
-    expect(matchQuaestReportPdf(mention, [])).toBeNull();
+  it('refuses to match when zero candidates qualify (issue #5 — reports the candidate count for logging)', () => {
+    expect(matchQuaestReportPdf(mention, [])).toEqual({ matched: false, candidateCount: 0 });
 
     const wrongUf = pdf({ uf: 'GO', url: 'https://quaest.com.br/wp-content/uploads/2026/07/GENIALQUAESTGOIASJUL26.pdf' });
-    expect(matchQuaestReportPdf(mention, [wrongUf])).toBeNull();
+    expect(matchQuaestReportPdf(mention, [wrongUf])).toEqual({ matched: false, candidateCount: 0 });
 
     const outsideWindow = pdf({
       url: 'https://quaest.com.br/wp-content/uploads/2026/06/GENIALQUAESTCEARAJUN26.pdf',
       publishedAt: new Date('2026-06-01T00:00:00Z'),
     });
-    expect(matchQuaestReportPdf(mention, [outsideWindow])).toBeNull();
+    expect(matchQuaestReportPdf(mention, [outsideWindow])).toEqual({ matched: false, candidateCount: 0 });
   });
 
-  it('refuses to match — never guesses — when more than one candidate qualifies ambiguously', () => {
+  it('refuses to match — never guesses — when more than one candidate qualifies ambiguously (issue #5 — reports the candidate count)', () => {
     const first = pdf({ url: 'https://quaest.com.br/wp-content/uploads/2026/07/GENIALQUAESTCEARAJUL26-v1.pdf' });
     const second = pdf({
       url: 'https://quaest.com.br/wp-content/uploads/2026/07/GENIALQUAESTCEARAJUL26-v2.pdf',
       publishedAt: new Date('2026-07-31T00:00:00Z'),
     });
 
-    expect(matchQuaestReportPdf(mention, [first, second])).toBeNull();
+    expect(matchQuaestReportPdf(mention, [first, second])).toEqual({ matched: false, candidateCount: 2 });
   });
 
   it('accepts a candidate published a few days before the post, within the join window', () => {
@@ -53,7 +53,7 @@ describe('matchQuaestReportPdf', () => {
       publishedAt: new Date('2026-07-27T00:00:00Z'),
     });
 
-    expect(matchQuaestReportPdf(mention, [candidate])).toBe(candidate);
+    expect(matchQuaestReportPdf(mention, [candidate])).toEqual({ matched: true, pdf: candidate });
   });
 });
 

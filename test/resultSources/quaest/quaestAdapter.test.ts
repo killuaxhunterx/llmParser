@@ -98,4 +98,38 @@ describe('createQuaestAdapter', () => {
 
     fetchSpy.mockRestore();
   });
+
+  it('warns when a post names a state with no qualifying PDF join, without surfacing it as a candidate (issue #5)', async () => {
+    const posts = [
+      {
+        id: 502,
+        date: '2026-07-30T12:00:00',
+        link: 'https://quaest.com.br/pesquisa-genial-quaest-pernambuco/',
+        title: { rendered: 'Genial/Quaest: intenção de voto em Pernambuco' },
+        content: { rendered: '<p>O estudo está registrado sob o número PE-05678/2026.</p>' },
+      },
+    ];
+    // No relatorio at all for the window — Pernambuco has zero qualifying PDF candidates.
+    const relatorios: unknown[] = [];
+    const media: unknown[] = [];
+
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = input.toString();
+      if (url.includes('/posts')) return jsonResponse(posts);
+      if (url.includes('/relatorios')) return jsonResponse(relatorios);
+      if (url.includes('/media')) return jsonResponse(media, { 'X-WP-TotalPages': '1' });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const candidates = await createQuaestAdapter().discoverCandidates(new Date('2026-07-28T00:00:00Z'));
+
+    expect(candidates).toEqual([]);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('post 502'));
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('PE'));
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('0 PDF candidates (expected exactly 1)'));
+
+    fetchSpy.mockRestore();
+    warnSpy.mockRestore();
+  });
 });

@@ -68,6 +68,12 @@ async function fetchAttachments(relatorioIds: readonly number[]): Promise<Quaest
   return attachments;
 }
 
+function warnSkipped<T>(items: readonly T[], format: (item: T) => string): void {
+  for (const item of items) {
+    console.warn(`Quaest adapter: ${format(item)} — skipped`);
+  }
+}
+
 /**
  * Thin I/O wrapper: polls Quaest's own `analises-de-pesquisas` blog posts for
  * protocolos, and separately its `relatorios` custom post type + media
@@ -79,8 +85,9 @@ async function fetchAttachments(relatorioIds: readonly number[]): Promise<Quaest
  * in the pure parseQuaestPosts / matchQuaestReportPdf. A relatorio whose
  * attachments don't resolve to exactly one real PDF (issue #4 — some
  * attachments are images; issue #6 — the featured_media is only the cover,
- * never the report itself) is dropped by the pure
- * joinQuaestRelatoriosToPdfCandidates and logged here.
+ * never the report itself), and a post/state pairing that matchQuaestReportPdf
+ * couldn't resolve to exactly one PDF (issue #5), are both dropped by their
+ * respective pure functions and logged here.
  */
 export function createQuaestAdapter(): ResultSourceAdapter {
   return {
@@ -92,13 +99,12 @@ export function createQuaestAdapter(): ResultSourceAdapter {
       const attachments = await fetchAttachments(relatorios.map((relatorio) => relatorio.id));
 
       const { candidates: pdfCandidates, rejected } = joinQuaestRelatoriosToPdfCandidates(relatorios, attachments);
-      for (const item of rejected) {
-        console.warn(
-          `Quaest adapter: relatorio ${item.relatorioId} has ${item.pdfAttachmentCount} PDF attachments (expected exactly 1) — skipped`,
-        );
-      }
+      warnSkipped(rejected, (item) => `relatorio ${item.relatorioId} has ${item.pdfAttachmentCount} PDF attachments (expected exactly 1)`);
 
-      return parseQuaestPosts(posts, pdfCandidates);
+      const { candidates, unmatched } = parseQuaestPosts(posts, pdfCandidates);
+      warnSkipped(unmatched, (item) => `post ${item.postId} state ${item.uf} has ${item.candidateCount} PDF candidates (expected exactly 1)`);
+
+      return candidates;
     },
   };
 }
