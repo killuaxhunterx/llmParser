@@ -1,3 +1,4 @@
+import { fetchPaginatedWpJson } from '../fetchPaginatedWpJson';
 import { joinQuaestRelatoriosToPdfCandidates, JOIN_WINDOW_MS, type QuaestMedia, type QuaestRelatorio } from './matchQuaestReportPdf';
 import { parseQuaestPosts, type QuaestPost } from './parseQuaestPosts';
 import type { ResultSourceAdapter } from '../resultCandidate';
@@ -5,33 +6,8 @@ import type { ResultSourceAdapter } from '../resultCandidate';
 const BASE_URL = 'https://quaest.com.br/wp-json/wp/v2';
 const POST_CATEGORY_ID = 6; // "analises-de-pesquisas" — see docs/research/quaest-distribution.md §1
 
-// A single WP collection page can't be assumed to cover a whole window — the
-// Quaest categories/post types involved routinely exceed one page's worth of
-// items (issue #8: 84 real relatorios exist since January against a
-// per_page of 50). Pages through every endpoint via X-WP-TotalPages instead
-// of trusting the first page alone.
-async function fetchPaginatedJson<T>(buildUrl: (page: number) => URL, label: string): Promise<T[]> {
-  const items: T[] = [];
-  let page = 1;
-  let totalPages = 1;
-
-  do {
-    const url = buildUrl(page);
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`Quaest adapter: HTTP ${response.status} fetching ${label} ${url.toString()}`);
-    }
-    items.push(...((await response.json()) as T[]));
-
-    totalPages = Number(response.headers.get('X-WP-TotalPages') ?? '1');
-    page += 1;
-  } while (page <= totalPages);
-
-  return items;
-}
-
 function fetchPosts(after: Date): Promise<QuaestPost[]> {
-  return fetchPaginatedJson<QuaestPost>((page) => {
+  return fetchPaginatedWpJson<QuaestPost>((page) => {
     const url = new URL(`${BASE_URL}/posts`);
     url.searchParams.set('categories', String(POST_CATEGORY_ID));
     url.searchParams.set('after', after.toISOString());
@@ -41,11 +17,11 @@ function fetchPosts(after: Date): Promise<QuaestPost[]> {
     url.searchParams.set('order', 'asc');
     url.searchParams.set('_fields', 'id,date,link,title,content');
     return url;
-  }, 'posts');
+  }, 'Quaest posts');
 }
 
 function fetchRelatorios(after: Date): Promise<QuaestRelatorio[]> {
-  return fetchPaginatedJson<QuaestRelatorio>((page) => {
+  return fetchPaginatedWpJson<QuaestRelatorio>((page) => {
     const url = new URL(`${BASE_URL}/relatorios`);
     url.searchParams.set('after', after.toISOString());
     url.searchParams.set('per_page', '50');
@@ -54,7 +30,7 @@ function fetchRelatorios(after: Date): Promise<QuaestRelatorio[]> {
     url.searchParams.set('order', 'asc');
     url.searchParams.set('_fields', 'id,date');
     return url;
-  }, 'relatorios');
+  }, 'Quaest relatorios');
 }
 
 // The real report PDF is never the relatorio's featured_media (that's just
@@ -66,14 +42,14 @@ function fetchRelatorios(after: Date): Promise<QuaestRelatorio[]> {
 function fetchAttachments(relatorioIds: readonly number[]): Promise<QuaestMedia[]> {
   if (relatorioIds.length === 0) return Promise.resolve([]);
 
-  return fetchPaginatedJson<QuaestMedia>((page) => {
+  return fetchPaginatedWpJson<QuaestMedia>((page) => {
     const url = new URL(`${BASE_URL}/media`);
     url.searchParams.set('parent', relatorioIds.join(','));
     url.searchParams.set('per_page', '100');
     url.searchParams.set('page', String(page));
     url.searchParams.set('_fields', 'id,post,source_url,mime_type');
     return url;
-  }, 'media');
+  }, 'Quaest media');
 }
 
 function warnSkipped<T>(items: readonly T[], format: (item: T) => string): void {
