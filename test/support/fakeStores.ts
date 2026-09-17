@@ -20,6 +20,8 @@ export function fakePesquisasStore(overrides: Partial<PesquisasStore> = {}): Pes
     markMatched: jest.fn(),
     findByProtocolo: jest.fn().mockResolvedValue(null),
     findMany: jest.fn().mockResolvedValue([]),
+    findMissingDataDivulgacao: jest.fn().mockResolvedValue([]),
+    setDataDivulgacao: jest.fn(),
     findRetryable: jest.fn().mockResolvedValue([]),
     markFailed: jest.fn(),
     findFailed: jest.fn().mockResolvedValue([]),

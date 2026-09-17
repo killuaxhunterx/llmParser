@@ -41,6 +41,15 @@ export class Pesquisa {
   @Column({ name: 'data_registro', type: 'date' })
   dataRegistro!: string;
 
+  // When the poll's results actually became public, as reported by the
+  // result source (poder360/atlasintel/parana_pesquisas/ipsos_ipec/quaest) —
+  // distinct from dataRegistro (TSE filing, legally up to 5 days *earlier*,
+  // Lei 9.504/97 art. 33), the fieldwork window, and createdAt (ingestion).
+  // Null until a result is matched; may stay null forever for a pesquisa
+  // whose source backfill couldn't recover it.
+  @Column({ name: 'data_divulgacao', type: 'date', nullable: true })
+  dataDivulgacao!: string | null;
+
   @Column({ type: 'varchar', default: 'pending_result' })
   status!: PesquisaStatus;
 

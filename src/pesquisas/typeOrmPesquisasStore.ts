@@ -1,8 +1,17 @@
 import type { DataSource } from 'typeorm';
+import { IsNull } from 'typeorm';
 import type { TseCatalogEntry } from '../tse/tseCatalogEntry';
 import { Pesquisa, type FonteResultado } from './pesquisa.entity';
 import { Quesito } from './quesito.entity';
 import type { PendingPesquisa, PesquisaFilters, PesquisasStore } from './pesquisasStore';
+
+// pesquisa.dataDivulgacao is a `date` column, persisted as a plain
+// YYYY-MM-DD string (see dataInicioCampo/dataRegistro) — Date objects arrive
+// here from ResultCandidate.publishedAt and get truncated to their UTC
+// calendar date before being written.
+function toDateOnly(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
 
 // Each Pesquisa row binds ~13 columns; Postgres's wire protocol caps a single
 // statement at 65535 bound parameters, and large-batch upserts (e.g.
@@ -53,12 +62,31 @@ export class TypeOrmPesquisasStore implements PesquisasStore {
     });
   }
 
-  async markMatched(protocolo: string, fonteResultado: FonteResultado, pdfUrl: string): Promise<void> {
-    await this.repo.update({ protocolo }, { status: 'pending_extraction', fonteResultado, resultPdfUrl: pdfUrl });
+  async markMatched(protocolo: string, fonteResultado: FonteResultado, pdfUrl: string, dataDivulgacao?: Date): Promise<void> {
+    await this.repo.update(
+      { protocolo },
+      {
+        status: 'pending_extraction',
+        fonteResultado,
+        resultPdfUrl: pdfUrl,
+        ...(dataDivulgacao ? { dataDivulgacao: toDateOnly(dataDivulgacao) } : {}),
+      },
+    );
   }
 
   async findByProtocolo(protocolo: string): Promise<Pesquisa | null> {
     return this.repo.findOne({ where: { protocolo } });
+  }
+
+  async findMissingDataDivulgacao(fonteResultado: FonteResultado): Promise<PendingPesquisa[]> {
+    return this.repo.find({
+      where: { fonteResultado, dataDivulgacao: IsNull() },
+      select: { id: true, protocolo: true },
+    });
+  }
+
+  async setDataDivulgacao(protocolo: string, dataDivulgacao: Date): Promise<void> {
+    await this.repo.update({ protocolo }, { dataDivulgacao: toDateOnly(dataDivulgacao) });
   }
 
   async findRetryable(): Promise<PendingPesquisa[]> {

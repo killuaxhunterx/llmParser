@@ -14,6 +14,8 @@ function fakeStore(pending: PendingPesquisa[]): PesquisasStore & { matched: Arra
     }),
     findByProtocolo: jest.fn(),
     findMany: jest.fn(),
+    findMissingDataDivulgacao: jest.fn(),
+    setDataDivulgacao: jest.fn(),
     findRetryable: jest.fn(),
     markFailed: jest.fn(),
     findFailed: jest.fn(),

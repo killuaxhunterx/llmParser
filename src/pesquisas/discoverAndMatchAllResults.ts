@@ -62,7 +62,7 @@ export async function discoverAndMatchAllResults(
       );
       continue;
     }
-    await store.markMatched(match.protocolo, candidate.sourceName, candidate.pdfUrl);
+    await store.markMatched(match.protocolo, candidate.sourceName, candidate.pdfUrl, candidate.publishedAt);
     matchedCount++;
   }
   return matchedCount;

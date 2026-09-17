@@ -29,8 +29,17 @@ export interface PesquisasStore {
   knownProtocolos(): Promise<Set<string>>;
   upsertRegistrations(entries: readonly TseCatalogEntry[]): Promise<void>;
   findPendingResult(): Promise<PendingPesquisa[]>;
-  markMatched(protocolo: string, fonteResultado: FonteResultado, pdfUrl: string): Promise<void>;
+  // dataDivulgacao is the source's reported publish date (candidate.publishedAt)
+  // — optional so callers without one (e.g. tests) aren't forced to supply it.
+  markMatched(protocolo: string, fonteResultado: FonteResultado, pdfUrl: string, dataDivulgacao?: Date): Promise<void>;
   findByProtocolo(protocolo: string): Promise<Pesquisa | null>;
+  // Pesquisas already matched to this source but still missing data_divulgacao
+  // — the backfill target pool. See backfillDataDivulgacao.
+  findMissingDataDivulgacao(fonteResultado: FonteResultado): Promise<PendingPesquisa[]>;
+  // Sets data_divulgacao directly, without touching status/fonteResultado/pdfUrl
+  // — used by backfillDataDivulgacao, which only ever fills in this one field
+  // on an already-matched pesquisa.
+  setDataDivulgacao(protocolo: string, dataDivulgacao: Date): Promise<void>;
   findMany(filters: PesquisaFilters): Promise<Pesquisa[]>;
   // pending_extraction (never attempted) and failed (attempted, didn't work
   // last time) — both are due for an extraction attempt on the daily run.

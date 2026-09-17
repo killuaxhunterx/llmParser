@@ -13,6 +13,7 @@
     "start:dev": "nodemon --watch src --ext ts --exec \"ts-node src/main.ts\"",
     "typecheck": "tsc --noEmit",
     "test": "jest",
+    "backfill:data-divulgacao": "ts-node src/scripts/backfillDataDivulgacao.ts",
     "migration:run": "typeorm-ts-node-commonjs migration:run -d src/db/dataSource.ts",
     "migration:generate": "typeorm-ts-node-commonjs migration:generate -d src/db/dataSource.ts",
     "migration:revert": "typeorm-ts-node-commonjs migration:revert -d src/db/dataSource.ts"

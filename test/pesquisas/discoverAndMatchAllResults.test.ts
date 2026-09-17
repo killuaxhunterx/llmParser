@@ -3,18 +3,22 @@ import type { PesquisasStore, PendingPesquisa } from '../../src/pesquisas/pesqui
 import type { FonteResultado } from '../../src/pesquisas/pesquisa.entity';
 import type { ResultCandidate, ResultSourceAdapter } from '../../src/resultSources/resultCandidate';
 
-function fakeStore(pending: PendingPesquisa[]): PesquisasStore & { matched: Array<[string, string, string]> } {
-  const matched: Array<[string, string, string]> = [];
+function fakeStore(
+  pending: PendingPesquisa[],
+): PesquisasStore & { matched: Array<[string, string, string, Date | undefined]> } {
+  const matched: Array<[string, string, string, Date | undefined]> = [];
   return {
     matched,
     knownProtocolos: jest.fn(),
     upsertRegistrations: jest.fn(),
     findPendingResult: jest.fn().mockResolvedValue(pending),
-    markMatched: jest.fn(async (protocolo, fonte, pdfUrl) => {
-      matched.push([protocolo, fonte, pdfUrl]);
+    markMatched: jest.fn(async (protocolo, fonte, pdfUrl, dataDivulgacao) => {
+      matched.push([protocolo, fonte, pdfUrl, dataDivulgacao]);
     }),
     findByProtocolo: jest.fn(),
     findMany: jest.fn(),
+    findMissingDataDivulgacao: jest.fn(),
+    setDataDivulgacao: jest.fn(),
     findRetryable: jest.fn(),
     markFailed: jest.fn(),
     findFailed: jest.fn(),
@@ -54,10 +58,22 @@ describe('discoverAndMatchAllResults', () => {
     expect(matchedCount).toBe(2);
     expect(store.matched.sort()).toEqual(
       [
-        ['BR086022026', 'atlasintel', 'https://cdn.atlasintel.org/x.pdf'],
-        ['PR011662026', 'parana_pesquisas', 'https://paranapesquisas.com.br/wp-content/uploads/PR.pdf'],
+        ['BR086022026', 'atlasintel', 'https://cdn.atlasintel.org/x.pdf', after],
+        ['PR011662026', 'parana_pesquisas', 'https://paranapesquisas.com.br/wp-content/uploads/PR.pdf', after],
       ].sort(),
     );
+  });
+
+  it('passes candidate.publishedAt through to markMatched as dataDivulgacao', async () => {
+    const publishedAt = new Date('2026-07-15T12:00:00Z');
+    const store = fakeStore([{ id: 1, protocolo: 'BR086022026' }]);
+    const adapter = fakeAdapter('atlasintel', [
+      { protocolo: 'BR-08602/2026', pdfUrl: 'https://cdn.atlasintel.org/x.pdf', sourceName: 'atlasintel', publishedAt },
+    ]);
+
+    await discoverAndMatchAllResults(store, [adapter], after);
+
+    expect(store.markMatched).toHaveBeenCalledWith('BR086022026', 'atlasintel', 'https://cdn.atlasintel.org/x.pdf', publishedAt);
   });
 
   it('keeps the native source canonical when poder360 discovers the same protocolo first (native adapter listed after)', async () => {
@@ -72,7 +88,7 @@ describe('discoverAndMatchAllResults', () => {
     const matchedCount = await discoverAndMatchAllResults(store, [poder360, atlasIntel], after);
 
     expect(matchedCount).toBe(1);
-    expect(store.matched).toEqual([['BR086022026', 'atlasintel', 'https://cdn.atlasintel.org/native.pdf']]);
+    expect(store.matched).toEqual([['BR086022026', 'atlasintel', 'https://cdn.atlasintel.org/native.pdf', after]]);
   });
 
   it('keeps the native source canonical when it discovers the same protocolo first (poder360 adapter listed after)', async () => {
@@ -87,7 +103,7 @@ describe('discoverAndMatchAllResults', () => {
     const matchedCount = await discoverAndMatchAllResults(store, [atlasIntel, poder360], after);
 
     expect(matchedCount).toBe(1);
-    expect(store.matched).toEqual([['BR086022026', 'atlasintel', 'https://cdn.atlasintel.org/native.pdf']]);
+    expect(store.matched).toEqual([['BR086022026', 'atlasintel', 'https://cdn.atlasintel.org/native.pdf', after]]);
   });
 
   it('logs the losing candidate as a cross-check rather than silently dropping it', async () => {
@@ -140,7 +156,7 @@ describe('discoverAndMatchAllResults', () => {
     const matchedCount = await discoverAndMatchAllResults(store, [broken, parana], after);
 
     expect(matchedCount).toBe(1);
-    expect(store.matched).toEqual([['PR011662026', 'parana_pesquisas', 'https://paranapesquisas.com.br/wp-content/uploads/PR.pdf']]);
+    expect(store.matched).toEqual([['PR011662026', 'parana_pesquisas', 'https://paranapesquisas.com.br/wp-content/uploads/PR.pdf', after]]);
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('ipsos_ipec'), expect.any(Error));
     errorSpy.mockRestore();
   });

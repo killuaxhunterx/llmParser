@@ -27,6 +27,7 @@ function pesquisa(overrides: Partial<Pesquisa> = {}): Pesquisa {
     dataInicioCampo: '2026-01-01',
     dataFimCampo: '2026-01-05',
     dataRegistro: '2026-01-06',
+    dataDivulgacao: null,
     status: 'pending_extraction',
     fonteResultado: 'poder360',
     resultPdfUrl: 'https://static.poder360.com.br/x.pdf',
@@ -65,6 +66,8 @@ function fakeStore(
     }),
     findByProtocolo: jest.fn(async (protocolo: string) => byProtocolo[protocolo] ?? null),
     findMany: jest.fn(),
+    findMissingDataDivulgacao: jest.fn(),
+    setDataDivulgacao: jest.fn(),
     findRetryable: jest.fn().mockResolvedValue(retryable),
     markFailed: jest.fn(async (protocolo, reason) => {
       markedFailed.push([protocolo, reason]);
